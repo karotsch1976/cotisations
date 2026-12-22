@@ -7,7 +7,7 @@ const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const fmt=n=>Number(n||0).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g,'\u00a0')+'\u00a0FCFA';
 const MON=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const MODES=['Wave','Orange Money','MTN MoMo','Moov Money','Espèces','Virement','Chèque'];
-const CATS={Plein:10000,Réduit:5000,Famille:20000,Bienfaiteur:50000};
+const CATS=['Plein','Réduit','Famille','Bienfaiteur'];
 const LAB={paid:'Validé',pend:'En attente de validation',due:'Cotisation due'};
 const slugify=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,30)||'asso';
 
@@ -42,7 +42,9 @@ let S={user:null,adm:null,assoc:null,members:[],pays:[],month:null,filter:'all',
 const canEdit=()=>S.adm&&S.adm.role==='gestion';
 const paidOf=m=>S.pays.filter(p=>p.member_id===m.id&&p.status==='validated').reduce((a,p)=>a+p.amount,0);
 const pendOf=m=>S.pays.filter(p=>p.member_id===m.id&&p.status==='pending');
-const statusOf=m=>(m.amount_due>0&&paidOf(m)>=m.amount_due)?'paid':(pendOf(m).length?'pend':'due');
+const monthKey=()=>S.month?S.month.year+'-'+String(S.month.month).padStart(2,'0'):null;
+const paidThisMonth=m=>S.pays.some(p=>p.member_id===m.id&&p.status==='validated'&&(!monthKey()||p.paid_at.slice(0,7)===monthKey()));
+const statusOf=m=>m.amount_due>0?(paidOf(m)>=m.amount_due?'paid':(pendOf(m).length?'pend':'due')):(paidThisMonth(m)?'paid':(pendOf(m).length?'pend':'due'));
 const link=m=>location.origin+location.pathname+'#m='+m.access_token;
 
 async function viewAdmin(){
@@ -105,7 +107,7 @@ async function doCreateAssoc(){
 function render(){
   const a=S.assoc;
   page(`<div class="top">${a.logo_url?`<img class="logo" src="${esc(a.logo_url)}" alt="">`:''}<h1>${esc(a.name)}</h1><p class="sub">${esc(a.sub_title||'')}</p>
-  <div class="pills"><button class="pill" onclick="settingsSheet()">⚙ Réglages</button><button class="pill" onclick="transpSheet()">📋 Transparence</button><button class="pill" onclick="logout()">Déconnexion</button></div></div>
+  <div class="pills"><button class="pill" onclick="adminsSheet()">👤 Administrateurs</button><button class="pill" onclick="transpSheet()">📋 Transparence</button><button class="pill" onclick="settingsSheet()">⚙ Réglages</button><button class="pill" onclick="logout()">Déconnexion</button></div></div>
   ${a.verse?`<details class="verse"><summary class="sub">📖 Voir le verset</summary><p>${esc(a.verse)}${a.verse_ref?'<br><span class="sub">'+esc(a.verse_ref)+'</span>':''}</p></details>`:''}
   <div class="sum" id="sum"></div><div class="box" id="mo"></div>
   <button class="btn alt" onclick="histSheet()">📊 Historique des versements par mois</button>
@@ -130,7 +132,7 @@ function renderChips(){
 }
 function renderList(){
   const rows=S.members.filter(m=>(S.filter==='all'||statusOf(m)===S.filter)&&m.full_name.toLowerCase().includes(S.q.toLowerCase()));
-  $('list').innerHTML=rows.length?rows.map(m=>{const s=statusOf(m);return `<button class="item" onclick="memberSheet('${m.id}')"><span class="av">${esc(m.full_name[0]||'?')}</span><span class="grow"><div class="nm">${esc(m.full_name)}</div><div class="meta">${esc(m.category||'')} · ${fmt(paidOf(m))} sur ${fmt(m.amount_due)}</div></span><span class="st s-${s}">${LAB[s]}</span></button>`}).join(''):'<div class="empty">Aucun adhérent dans cette liste.</div>';
+  $('list').innerHTML=rows.length?rows.map(m=>{const s=statusOf(m);return `<button class="item" onclick="memberSheet('${m.id}')"><span class="av">${esc(m.full_name[0]||'?')}</span><span class="grow"><div class="nm">${esc(m.full_name)}</div><div class="meta">${m.category?esc(m.category)+' · ':''}${fmt(paidOf(m))}${m.amount_due>0?' sur '+fmt(m.amount_due):' versés'}</div></span><span class="st s-${s}">${LAB[s]}</span></button>`}).join(''):'<div class="empty">Aucun adhérent dans cette liste.</div>';
 }
 
 /* ----- Fiche adhérent ----- */
@@ -138,21 +140,24 @@ function memberSheet(id){
   const m=S.members.find(x=>x.id===id),s=statusOf(m),paid=paidOf(m),rest=Math.max(m.amount_due-paid,0);
   const mine=S.pays.filter(p=>p.member_id===id&&p.status!=='refused');
   const first=m.full_name.split(' ')[0];
-  let h=`${X}<h2>${esc(m.full_name)}</h2><p class="sub">${esc(show(m.phone))}${m.phone2?' / '+esc(show(m.phone2)):''} · ${esc(m.category||'')} · <span class="st s-${s}">${LAB[s]}</span></p>
-  <div class="box"><b>${fmt(paid)}</b> validés sur ${fmt(m.amount_due)}
+  let h=`${X}<h2>${esc(m.full_name)}</h2><p class="sub">${esc(show(m.phone))}${m.phone2?' / '+esc(show(m.phone2)):''}${m.category?' · '+esc(m.category):''} · <span class="st s-${s}">${LAB[s]}</span></p>
+  <div class="box"><b>${fmt(paid)}</b> validés${m.amount_due>0?' sur '+fmt(m.amount_due):''}
   ${mine.filter(p=>p.status==='validated').map(p=>`<div class="pay"><span>${esc(p.paid_at)} · ${esc(p.method)}<br><span class="sub">${fmt(p.amount)} · réf. ${esc(p.reference||'—')}</span></span><button class="link" onclick="receiptSheet('${m.id}','${p.id}')">Reçu et preuve</button></div>`).join('')}</div>`;
   mine.filter(p=>p.status==='pending').forEach(p=>{
     h+=`<div class="box" style="border-color:var(--orange)"><b>Cotisation à valider</b><p class="sub">${fmt(p.amount)} · ${esc(p.method)} · réf. ${esc(p.reference||'—')} · ${esc(p.paid_at)}</p>
     ${p.proof_path?`<img class="proof" data-proof="${esc(p.proof_path)}" alt="Preuve envoyée par l’adhérent">`:'<p class="sub">Aucune preuve jointe.</p>'}
     ${canEdit()?`<button class="btn" onclick="validatePay('${p.id}')">Valider</button><button class="btn alt" onclick="refusePay('${p.id}')">Refuser</button>`:''}</div>`});
   if(!canEdit())h+='<div class="box">Vous êtes en consultation : seuls les administrateurs qui peuvent gérer enregistrent les paiements.</div>';
-  else if(rest>0)h+=`<div class="box"><b>Enregistrer un paiement</b>
-    <label for="pa-amt">Montant (FCFA, minimum ${S.assoc.min_amount.toLocaleString('fr-FR')} par mois)</label><input id="pa-amt" type="number" inputmode="numeric" value="${rest}">
+  else{
+    const remind=rest>0?`Bonjour ${first}, petit rappel pour votre cotisation ${S.assoc.sub_title||''} : il reste ${fmt(rest)} à régler. Merci de votre soutien !`:`Bonjour ${first}, petit rappel : les versements sont ouverts. Merci de votre soutien !`;
+    h+=`<div class="box"><b>Enregistrer un paiement</b>
+    <label for="pa-amt">Montant réellement versé (FCFA, minimum ${S.assoc.min_amount.toLocaleString('fr-FR')})</label><input id="pa-amt" type="number" inputmode="numeric" value="${rest>0?rest:S.assoc.min_amount}">
     <label for="pa-mode">Mode de paiement</label><select id="pa-mode">${MODES.map(x=>`<option>${x}</option>`).join('')}</select>
     ${proofField('pa-file')}
     <label for="pa-ref">Référence de la transaction</label><input id="pa-ref" placeholder="ID du SMS de confirmation">
     <button class="btn" id="pa-btn" onclick="savePay('${m.id}')">Enregistrer et créer le reçu</button></div>
-    ${waBtns(m,`Bonjour ${first}, petit rappel pour votre cotisation ${S.assoc.sub_title||''} : il reste ${fmt(rest)} à régler. Merci de votre soutien !`,'Relancer sur WhatsApp').replace(/class="btn wa"/g,'class="btn alt"')}`;
+    ${waBtns(m,remind,'Relancer sur WhatsApp').replace(/class="btn wa"/g,'class="btn alt"')}`;
+  }
   h+=`<div class="box"><b>Lien personnel</b><p class="sub">L’adhérent l’ouvre pour cotiser et joindre sa preuve.</p><p class="sub" style="word-break:break-all">${esc(link(m))}</p>
   <button class="btn alt" onclick="copyText('${m.id}')">Copier le lien</button>
   ${waBtns(m,`Bonjour ${first}, voici votre lien personnel pour cotiser (${S.assoc.name}) : ${link(m)}`,'Envoyer le lien par WhatsApp')}</div>`;
@@ -161,9 +166,9 @@ function memberSheet(id){
 }
 function copyText(id){const m=S.members.find(x=>x.id===id);try{navigator.clipboard.writeText(link(m)).then(()=>toast('Lien copié'),()=>toast('Copie impossible'))}catch(e){toast('Copie impossible')}}
 async function savePay(id){
-  const m=S.members.find(x=>x.id===id),rest=Math.max(m.amount_due-paidOf(m),0),amt=Math.min(parseInt($('pa-amt').value)||0,rest);
+  const amt=parseInt($('pa-amt').value)||0;
   if(amt<=0)return toast('Saisissez un montant supérieur à 0');
-  if(amt<Math.min(S.assoc.min_amount,rest))return toast('Montant minimum : '+fmt(S.assoc.min_amount));
+  if(amt<S.assoc.min_amount)return toast('Montant minimum : '+fmt(S.assoc.min_amount));
   const btn=$('pa-btn');btn.disabled=true;btn.textContent='Enregistrement…';
   try{
     const proof=await uploadProof($('pa-file').files[0],S.assoc.id,'a');
@@ -204,8 +209,8 @@ function addSheet(){
   <label for="ph">Téléphone principal</label><input id="ph" type="tel" placeholder="07 01 02 03 04 ou +33 6 12 34 56 78">
   <label for="ph2">Second numéro (facultatif)</label><input id="ph2" type="tel">
   <p class="sub">Côte d’Ivoire : 10 chiffres. Autre pays : commencez par + et l’indicatif.</p>
-  <label for="ct">Catégorie</label><select id="ct" onchange="$('du').value=CATS[this.value]||0">${Object.keys(CATS).map(c=>`<option>${c}</option>`).join('')}</select>
-  <label for="du">Montant de la cotisation (FCFA)</label><input id="du" type="number" inputmode="numeric" value="${CATS.Plein}">
+  <label for="ct">Catégorie (facultatif)</label><select id="ct"><option value="">—</option>${CATS.map(c=>`<option>${c}</option>`).join('')}</select>
+  <label for="du">Montant attendu en FCFA (facultatif, laissez 0 si le montant est libre)</label><input id="du" type="number" inputmode="numeric" value="0">
   <label style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" id="cs"> L’adhérent accepte que son nom et son numéro soient enregistrés pour le suivi des cotisations.</label>
   <p class="sub err" id="ad-err"></p><button class="btn" onclick="saveMember()">Ajouter l’adhérent</button>`);
 }
@@ -215,7 +220,7 @@ async function saveMember(){
   if(!p1)return err.textContent='Numéro invalide : 10 chiffres pour la Côte d’Ivoire, ou + et l’indicatif.';
   if(p2v&&!p2)return err.textContent='Le second numéro est invalide.';
   if(!$('cs').checked)return err.textContent='L’accord de l’adhérent est nécessaire.';
-  const {error}=await sb.from('members').insert({association_id:S.assoc.id,full_name:n,phone:'+'+p1,phone2:p2?'+'+p2:null,category:$('ct').value,amount_due:parseInt($('du').value)||0,consent:true,consent_at:new Date().toISOString()});
+  const {error}=await sb.from('members').insert({association_id:S.assoc.id,full_name:n,phone:'+'+p1,phone2:p2?'+'+p2:null,category:$('ct').value||null,amount_due:parseInt($('du').value)||0,consent:true,consent_at:new Date().toISOString()});
   if(error)return err.textContent=error.message;
   await loadData();renderDyn();closeSheet();toast('Adhérent ajouté');
 }
@@ -242,6 +247,38 @@ function histSheet(){
   openSheet(`${X}<h2>Historique des versements</h2>
   <div class="box"><span class="sub">Total général</span><br><b style="font-size:22px">${fmt(all.reduce((a,p)=>a+p.amount,0))}</b><br><span class="sub">${all.length} versement${all.length>1?'s':''}</span></div>
   ${keys.length?keys.map(k=>{const L=g[k],[y,m]=k.split('-');return `<details class="box"><summary style="cursor:pointer"><b>${MON[+m-1]} ${y}</b> : ${fmt(L.reduce((a,p)=>a+p.amount,0))} <span class="sub">(${L.length})</span></summary>${L.map(p=>`<div class="pay"><span>${esc(name(p.member_id))}<br><span class="sub">${esc(p.paid_at)} · ${esc(p.method)} · reçu ${esc(p.receipt_no||'')}</span></span><b>${fmt(p.amount)}</b></div>`).join('')}</details>`}).join(''):'<div class="empty">Aucun versement enregistré.</div>'}`);
+}
+
+/* ----- Administrateurs ----- */
+async function adminsSheet(){
+  const {data,error}=await sb.from('admins').select('*').eq('association_id',S.assoc.id).order('created_at');
+  if(error)return toast(error.message);
+  const me=S.adm.id,txt=r=>r==='gestion'?'Peut gérer':'Consultation seulement';
+  openSheet(`${X}<h2>Administrateurs</h2><p class="sub">${data.length} sur 3 places utilisées. « Peut gérer » : enregistre et valide les paiements. « Consultation » : voit sans modifier.</p>
+  ${data.map(a=>`<div class="box"><b>${esc(a.name)}</b>${a.id===me?' <span class="sub">(vous)</span>':''}
+   ${canEdit()?`<select onchange="setRole('${a.id}',this.value)" style="margin-top:8px"><option value="gestion"${a.role==='gestion'?' selected':''}>Peut gérer</option><option value="lecture"${a.role==='lecture'?' selected':''}>Consultation seulement</option></select>${a.id!==me?`<button class="btn alt" onclick="removeAdmin('${a.id}')">Retirer</button>`:''}`:`<div class="sub">${txt(a.role)}</div>`}</div>`).join('')}
+  ${canEdit()&&data.length<3?`<div class="box"><b>Ajouter un administrateur</b><p class="sub">La personne doit d’abord créer son compte sur ce site (« Créer un compte administrateur ») avec son e-mail. Saisissez ensuite le même e-mail ici.</p>
+   <label for="ad-em">E-mail de la personne</label><input id="ad-em" type="email" autocomplete="off">
+   <label for="ad-ro">Droits</label><select id="ad-ro"><option value="gestion">Peut gérer</option><option value="lecture">Consultation seulement</option></select>
+   <p class="sub err" id="adm-err"></p><button class="btn" onclick="addAdmin()">Ajouter</button></div>`:(data.length>=3?'<p class="sub">Maximum de 3 administrateurs atteint.</p>':'')}`);
+}
+async function addAdmin(){
+  const email=$('ad-em').value.trim();
+  if(!email)return $('adm-err').textContent='Saisissez l’e-mail.';
+  const {error}=await sb.rpc('add_admin_by_email',{p_assoc:S.assoc.id,p_email:email,p_role:$('ad-ro').value});
+  if(error)return $('adm-err').textContent=error.message;
+  toast('Administrateur ajouté');adminsSheet();
+}
+async function setRole(id,role){
+  const {error}=await sb.from('admins').update({role}).eq('id',id);
+  if(error)toast(error.message);else{toast('Droits modifiés');if(id===S.adm.id){S.adm.role=role;render()}}
+  adminsSheet();
+}
+async function removeAdmin(id){
+  if(!confirm('Retirer cet administrateur ?'))return;
+  const {error}=await sb.from('admins').delete().eq('id',id);
+  if(error)toast(error.message);else toast('Administrateur retiré');
+  adminsSheet();
 }
 
 /* ----- Réglages et transparence ----- */
@@ -277,25 +314,26 @@ async function viewMember(token){
   if(error||!data)return page('<div class="top"><h1>Lien invalide</h1><p class="sub">Demandez un nouveau lien à votre association.</p></div>');
   const a=data.association,m=data.member,paid=data.paid,rest=Math.max(m.amount_due-paid,0),first=m.name.split(' ')[0];
   page(`<div class="top">${a.logo_url?`<img class="logo" src="${esc(a.logo_url)}" alt="">`:''}<h1>${esc(a.name)}</h1><p class="sub">${esc(a.sub_title||'')}</p></div>
-  <div class="box"><b>Bonjour ${esc(first)}</b><br>Cotisation : ${fmt(paid)} validés sur ${fmt(m.amount_due)}</div>
+  <div class="box"><b>Bonjour ${esc(first)}</b><br>Versements validés : ${fmt(paid)}${m.amount_due>0?' sur '+fmt(m.amount_due):''}</div>
   ${data.open_month?`<div class="box">Versements ouverts : <b>${MON[data.open_month.month-1]} ${data.open_month.year}</b></div>`:''}
   ${data.pending?'<div class="box"><b>Cotisation envoyée</b> : elle est en attente de validation par l’administrateur. Vous recevrez votre reçu par WhatsApp.</div>':
-   rest>0?`<div class="box"><b>Cotisation</b>
-    <label for="m-amt">Montant payé (FCFA, minimum ${Number(a.min_amount).toLocaleString('fr-FR')} par mois)</label><input id="m-amt" type="number" inputmode="numeric" value="${rest}">
+   `<div class="box"><b>Cotisation</b><p class="sub">Indiquez le montant que vous avez réellement versé et joignez la preuve de paiement.</p>
+    <label for="m-amt">Montant réellement versé (FCFA, minimum ${Number(a.min_amount).toLocaleString('fr-FR')})</label><input id="m-amt" type="number" inputmode="numeric" value="${rest>0?rest:a.min_amount}">
     <label for="m-mode">Comment avez-vous payé ?</label><select id="m-mode">${MODES.map(x=>`<option>${x}</option>`).join('')}</select>
     ${proofField('m-file')}
     <label for="m-ref">Référence de la transaction</label><input id="m-ref" placeholder="ID du SMS de confirmation">
-    <p class="sub err" id="m-err"></p><button class="btn" id="m-btn" onclick="doDeclare('${esc(token)}','${esc(data.association_id)}',${rest},${a.min_amount})">Envoyer ma cotisation</button></div>`:'<div class="box">Votre cotisation est réglée. Merci !</div>'}
+    <p class="sub err" id="m-err"></p><button class="btn" id="m-btn" onclick="doDeclare('${esc(token)}','${esc(data.association_id)}',${a.min_amount})">Envoyer ma cotisation</button></div>`}
   ${data.payments.filter(p=>p.status==='validated').length?`<div class="box"><b>Mes versements</b>${data.payments.filter(p=>p.status==='validated').map(p=>`<div class="pay"><span>${esc(p.date)} · ${esc(p.method)}<br><span class="sub">Reçu ${esc(p.receipt_no||'')}</span></span><b>${fmt(p.amount)}</b></div>`).join('')}</div>`:''}
   <p class="sub" style="text-align:center;margin-top:16px">Pour voir les versements de l’association, demandez le lien de transparence à votre administrateur.</p>`);
 }
-async function doDeclare(token,assocId,rest,min){
-  const amt=Math.min(parseInt($('m-amt').value)||0,rest),err=$('m-err');
+async function doDeclare(token,assocId,min){
+  const amt=parseInt($('m-amt').value)||0,err=$('m-err'),file=$('m-file').files[0];
   if(amt<=0)return err.textContent='Saisissez un montant supérieur à 0.';
-  if(amt<Math.min(min,rest))return err.textContent='Montant minimum : '+fmt(min);
+  if(amt<min)return err.textContent='Montant minimum : '+fmt(min);
+  if(!file)return err.textContent='Joignez la preuve de paiement (photo ou capture).';
   const btn=$('m-btn');btn.disabled=true;btn.textContent='Envoi…';
   try{
-    const proof=await uploadProof($('m-file').files[0],assocId,token);
+    const proof=await uploadProof(file,assocId,token);
     const {error}=await sb.rpc('member_declare',{p_token:token,p_amount:amt,p_method:$('m-mode').value,p_reference:$('m-ref').value.trim()||null,p_proof_path:proof});
     if(error)throw error;
     toast('Cotisation envoyée');viewMember(token);
