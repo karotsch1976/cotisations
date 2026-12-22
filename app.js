@@ -215,3 +215,105 @@ function receiptSheet(mid,pid,fresh){
   fillProofs();
 }
 function addSheet(){
+  const opts=CODES.map(x=>`\x3coption value="${x.c}">${x.l}\x3c/option>`).join('');
+  openSheet(`${X}\x3ch2>Nouvel adhérent\x3c/h2>
+  \x3clabel for="nm">Nom complet (prénom d’abord)\x3c/label>\x3cinput id="nm" autocomplete="off">
+  \x3clabel for="cc1">Indicatif du pays\x3c/label>\x3cselect id="cc1">${opts}\x3c/select>
+  \x3clabel for="ph">Numéro de téléphone principal\x3c/label>\x3cinput id="ph" type="tel" placeholder="90 01 02 03">
+  \x3clabel for="cc2">Indicatif second numéro (facultatif)\x3c/label>\x3cselect id="cc2">${opts}\x3c/select>
+  \x3clabel for="ph2">Second numéro (facultatif)\x3c/label>\x3cinput id="ph2" type="tel">
+  \x3clabel for="ct">Catégorie (facultatif)\x3c/label>\x3cselect id="ct">\x3coption value="">—\x3c/option>${CATS.map(c=>`\x3coption>${c}\x3c/option>`).join('')}\x3c/select>
+  \x3clabel for="du">Montant attendu en FCFA (facultatif, laissez 0 si le montant est libre)\x3c/label>\x3cinput id="du" type="number" inputmode="numeric" value="0">
+  \x3clabel style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)">\x3cinput type="checkbox" id="cs"> L’adhérent accepte que son nom et son numéro soient enregistrés pour le suivi des cotisations.\x3c/label>
+  \x3cp class="sub err" id="ad-err">\x3c/p>\x3cbutton class="btn" onclick="saveMember()">Ajouter l’adhérent\x3c/button>`);
+}
+async function saveMember(){
+  const n=$('nm').value.trim(),p1=norm($('ph').value,$('cc1').value),p2v=$('ph2').value.trim(),p2=p2v?norm(p2v,$('cc2').value):null,err=$('ad-err');
+  if(!n)return err.textContent='Saisissez le nom.';
+  if(!p1)return err.textContent='Numéro invalide. Vérifiez l’indicatif et les chiffres.';
+  if(p2v&&!p2)return err.textContent='Le second numéro est invalide.';
+  if(!$('cs').checked)return err.textContent='L’accord de l’adhérent est nécessaire.';
+  const {error}=await sb.from('members').insert({association_id:S.assoc.id,full_name:n,phone:'+'+p1,phone2:p2?'+'+p2:null,category:$('ct').value||null,amount_due:parseInt($('du').value)||0,consent:true,consent_at:new Date().toISOString()});
+  if(error)return err.textContent=error.message;
+  await loadData();renderDyn();closeSheet();toast('Adhérent ajouté');
+}
+
+const openMsg=(y,m,min,dep)=>`Bonjour, les versements du mois de ${MON[m-1]} ${y} sont ouverts. Montant minimum : ${fmt(min)}.${dep?`\n📲 Numéro de dépôt : ${dep}`:''}\nVous pouvez cotiser depuis votre lien personnel et joindre votre preuve de paiement. Merci !`;
+function monthSheet(){
+  const n=nextOf();
+  openSheet(`${X}\x3ch2>${S.month?'Reprise des versements':'Ouvrir les versements'}\x3c/h2>\x3cp class="sub">Vous ouvrez les versements de ${MON[n.m-1]} ${n.y}. Message pour prévenir les adhérents :\x3c/p>
+  \x3cdiv class="msg">${esc(openMsg(n.y,n.m,S.assoc.min_amount,S.assoc.deposit_number))}\x3c/div>\x3cbutton class="btn" onclick="doOpenMonth()">Confirmer\x3c/button>\x3cbutton class="btn alt" onclick="closeSheet()">Annuler\x3c/button>`);
+}
+async function doOpenMonth(){
+  const {data,error}=await sb.rpc('open_next_month',{p_assoc:S.assoc.id});
+  if(error)return toast(error.message);
+  S.month=data;renderDyn();
+  const msg=openMsg(data.year,data.month,S.assoc.min_amount,S.assoc.deposit_number);
+  openSheet(`${X}\x3ch2>Versements de ${MON[data.month-1]} ${data.year} ouverts\x3c/h2>\x3cp class="sub">Prévenez maintenant les adhérents :\x3c/p>\x3cdiv class="msg">${esc(msg)}\x3c/div>
+  \x3ca class="btn wa" target="_blank" rel="noopener" href="${'https://'+'wa.me/?text='+encodeURIComponent(msg)}">Partager sur WhatsApp\x3c/a>`);
+}
+function histSheet(){
+  const g={};S.pays.filter(p=>p.status==='validated').forEach(p=>{const k=p.paid_at.slice(0,7);if(!g[k])g[k]=new Array();g[k].push(p)});
+  const keys=Object.keys(g).sort().reverse(),all=S.pays.filter(p=>p.status==='validated');
+  const name=id=>{const m=S.members.find(x=>x.id===id);return m?m.full_name:'—'};
+  openSheet(`${X}\x3ch2>Historique des versements\x3c/h2>
+  \x3cdiv class="box">\x3cspan class="sub">Total général\x3c/span>\x3cbr>\x3cb style="font-size:22px">${fmt(all.reduce((a,p)=>a+p.amount,0))}\x3c/b>\x3cbr>\x3cspan class="sub">${all.length} versement${all.length>1?'s':''}\x3c/span>\x3c/div>
+  ${keys.length?keys.map(k=>{const L=g[k],[y,m]=k.split('-');return `\x3cdetails class="box">\x3csummary style="cursor:pointer">\x3cb>${MON[+m-1]} ${y}\x3c/b> : ${fmt(L.reduce((a,p)=>a+p.amount,0))} \x3cspan class="sub">(${L.length})\x3c/span>\x3c/summary>${L.map(p=>`\x3cdiv class="pay">\x3cspan>${esc(name(p.member_id))}\x3cbr>\x3cspan class="sub">${esc(p.paid_at)} · ${esc(p.method)} · reçu ${esc(p.receipt_no||'')}\x3c/span>\x3c/span>\x3cb>${fmt(p.amount)}\x3c/b>\x3c/div>`).join('')}\x3c/details>`}).join(''):'\x3cdiv class="empty">Aucun versement enregistré.\x3c/div>'}`);
+}
+
+async function adminsSheet(){
+  const {data,error}=await sb.from('admins').select('*').eq('association_id',S.assoc.id).order('created_at');
+  if(error)return toast(error.message);
+  const me=S.adm.id,txt=r=>r==='gestion'?'Peut gérer':'Consultation seulement';
+  openSheet(`${X}\x3ch2>Administrateurs\x3c/h2>\x3cp class="sub">${data.length} sur 3 places utilisées. « Peut gérer » : enregistre et valide les paiements. « Consultation » : voit sans modifier.\x3c/p>
+  ${data.map(a=>`\x3cdiv class="box">\x3cb>${esc(a.name)}\x3c/b>${a.id===me?' \x3cspan class="sub">(vous)\x3c/span>':''}
+   ${canEdit()?`\x3cselect onchange="setRole('${a.id}',this.value)" style="margin-top:8px">\x3coption value="gestion"${a.role==='gestion'?' selected':''}>Peut gérer\x3c/option>\x3coption value="lecture"${a.role==='lecture'?' selected':''}>Consultation seulement\x3c/option>\x3c/select>${a.id!==me?`\x3cbutton class="btn alt" onclick="removeAdmin('${a.id}')">Retirer\x3c/button>`:''}`:`\x3cdiv class="sub">${txt(a.role)}\x3c/div>`}\x3c/div>`).join('')}
+  ${canEdit()&&data.length<3?`\x3cdiv class="box">\x3cb>Ajouter un administrateur\x3c/b>\x3cp class="sub">La personne doit d’abord créer son compte sur ce site (« Créer un compte administrateur ») avec son e-mail. Saisissez ensuite le même e-mail ici.\x3c/p>
+   \x3clabel for="ad-em">E-mail de la personne\x3c/label>\x3cinput id="ad-em" type="email" autocomplete="off">
+   \x3clabel for="ad-ro">Droits\x3c/label>\x3cselect id="ad-ro">\x3coption value="gestion">Peut gérer\x3c/option>\x3coption value="lecture">Consultation seulement\x3c/option>\x3c/select>
+   \x3cp class="sub err" id="adm-err">\x3c/p>\x3cbutton class="btn" onclick="addAdmin()">Ajouter\x3c/button>\x3c/div>`:(data.length>=3?'\x3cp class="sub">Maximum de 3 administrateurs atteint.\x3c/p>':'')}`);
+}
+async function addAdmin(){
+  const email=$('ad-em').value.trim();
+  if(!email)return $('adm-err').textContent='Saisissez l’e-mail.';
+  const {error}=await sb.rpc('add_admin_by_email',{p_assoc:S.assoc.id,p_email:email,p_role:$('ad-ro').value});
+  if(error)return $('adm-err').textContent=error.message;
+  toast('Administrateur ajouté');adminsSheet();
+}
+async function setRole(id,role){
+  const {error}=await sb.from('admins').update({role}).eq('id',id);
+  if(error)toast(error.message);else{toast('Droits modifiés');if(id===S.adm.id){S.adm.role=role;render()}}
+  adminsSheet();
+}
+async function removeAdmin(id){
+  if(!confirm('Retirer cet administrateur ?'))return;
+  const {error}=await sb.from('admins').delete().eq('id',id);
+  if(error)toast(error.message);else toast('Administrateur retiré');
+  adminsSheet();
+}
+
+function settingsSheet(){
+  const a=S.assoc,ro=canEdit()?'':'disabled';
+  openSheet(`${X}\x3ch2>Réglages de l’association\x3c/h2>
+  \x3cdiv style="text-align:center;margin:10px 0">
+    ${a.logo_url?`\x3cimg src="${esc(a.logo_url)}" alt="Logo" style="width:84px;height:84px;border-radius:50%;object-fit:cover;border:2px solid var(--line);margin-bottom:8px">\x3cbr>`:''}
+    ${canEdit()?`\x3clabel for="s-logo" class="btn alt" style="cursor:pointer;display:inline-block;width:auto;padding:8px 14px;font-size:14px">🖼️ ${a.logo_url?'Changer le logo / la photo':'Ajouter un logo / une photo de profil'}\x3c/label>\x3cinput id="s-logo" class="hide" type="file" accept="image/*" onchange="fileName(this,'s-logo-n')">\x3cp class="sub" id="s-logo-n">\x3c/p>`:''}
+  \x3c/div>
+  \x3clabel for="s-n">Nom de l’association / tontine\x3c/label>\x3cinput id="s-n" value="${esc(a.name)}" ${ro}>
+  \x3clabel for="s-s">Sous-titre (par exemple l’année)\x3c/label>\x3cinput id="s-s" value="${esc(a.sub_title||'')}" ${ro}>
+  \x3clabel for="s-dep">Numéro(s) de dépôt Mobile Money\x3c/label>\x3cinput id="s-dep" placeholder="Ex : +228 90 00 00 00" value="${esc(a.deposit_number||'')}" ${ro}>
+  \x3cp class="sub">Affiché aux adhérents pour payer et dans les messages de rappel.\x3c/p>
+  \x3clabel for="s-m">Montant minimum par mois (FCFA)\x3c/label>\x3cinput id="s-m" type="number" inputmode="numeric" value="${a.min_amount}" ${ro}>
+  \x3clabel for="s-v">Verset ou mot d’accueil (facultatif)\x3c/label>\x3cinput id="s-v" value="${esc(a.verse||'')}" ${ro}>
+  \x3clabel for="s-r">Référence du verset\x3c/label>\x3cinput id="s-r" value="${esc(a.verse_ref||'')}" ${ro}>
+  \x3clabel style="display:flex;gap:8px;align-items:center;color:var(--ink)">\x3cinput type="checkbox" id="s-sh" ${a.show_names?'checked':''} ${ro}> Afficher les noms des donateurs sur la page de transparence\x3c/label>
+  \x3cp class="sub">Demandez l’accord des adhérents avant d’afficher leurs noms.\x3c/p>
+  ${canEdit()?'\x3cbutton class="btn" id="s-btn" onclick="saveSettings()">Enregistrer\x3c/button>':''}`);
+}
+async function saveSettings(){
+  const btn=$('s-btn');btn.disabled=true;btn.textContent='Enregistrement…';
+  try{
+    let logoUrl=S.assoc.logo_url;
+    const logoFile=$('s-logo')&&$('s-logo').files.item(0);
+    if(logoFile)logoUrl=await uploadLogo(logoFile,S.assoc.id);
+    const patch={name:$('s-n').value.trim()||S.assoc.name,sub_title:$('s-s').value.trim(),deposit_number:$('s-dep').value.trim()||null,logo_url:logoUrl,min_amount:Math.max(0,parseInt($('s-m').value)||0),verse:$('s-v').value.trim(),verse_ref:$('s-r').value.trim(),show_names:$('s-sh').checked};
