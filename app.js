@@ -317,3 +317,61 @@ async function saveSettings(){
     const logoFile=$('s-logo')&&$('s-logo').files.item(0);
     if(logoFile)logoUrl=await uploadLogo(logoFile,S.assoc.id);
     const patch={name:$('s-n').value.trim()||S.assoc.name,sub_title:$('s-s').value.trim(),deposit_number:$('s-dep').value.trim()||null,logo_url:logoUrl,min_amount:Math.max(0,parseInt($('s-m').value)||0),verse:$('s-v').value.trim(),verse_ref:$('s-r').value.trim(),show_names:$('s-sh').checked};
+    const {error}=await sb.from('associations').update(patch).eq('id',S.assoc.id);
+    if(error)throw error;
+    S.assoc={...S.assoc,...patch};render();closeSheet();toast('Réglages enregistrés');
+  }catch(e){toast(e.message||'Erreur lors de l’enregistrement');btn.disabled=false;btn.textContent='Enregistrer'}
+}
+function transpSheet(){
+  const url=location.origin+location.pathname+'#t='+S.assoc.slug;
+  openSheet(`${X}\x3ch2>Page de transparence\x3c/h2>\x3cp class="sub">Les adhérents ouvrent ce lien, sans se connecter. Ils voient les montants${S.assoc.show_names?' et les noms':''}, jamais les numéros de téléphone ni les preuves.\x3c/p>
+  \x3cdiv class="box" style="word-break:break-all">${esc(url)}\x3c/div>
+  \x3ca class="btn" target="_blank" rel="noopener" href="${esc(url)}">Ouvrir la page\x3c/a>
+  \x3ca class="btn wa" target="_blank" rel="noopener" href="${'https://'+'wa.me/?text='+encodeURIComponent('Récapitulatif des versements : '+url)}">Partager sur WhatsApp\x3c/a>`);
+}
+
+async function viewMember(token){
+  const {data,error}=await sb.rpc('member_get',{p_token:token});
+  if(error||!data)return page('\x3cdiv class="top">\x3ch1>Lien invalide\x3c/h1>\x3cp class="sub">Demandez un nouveau lien à votre association.\x3c/p>\x3c/div>');
+  const a=data.association,m=data.member,paid=data.paid,rest=Math.max(m.amount_due-paid,0),first=m.name.split(' ').at(0);
+  page(`\x3cdiv class="top">${a.logo_url?`\x3cimg class="logo" src="${esc(a.logo_url)}" alt="Logo" style="width:72px;height:72px;border-radius:50%;object-fit:cover;margin-bottom:8px">`:''}\x3ch1>${esc(a.name)}\x3c/h1>\x3cp class="sub">${esc(a.sub_title||'')}\x3c/p>\x3c/div>
+  \x3cdiv class="box">\x3cb>Bonjour ${esc(first)}\x3c/b>\x3cbr>Versements validés : ${fmt(paid)}${m.amount_due>0?' sur '+fmt(m.amount_due):''}\x3c/div>
+  ${data.open_month?`\x3cdiv class="box">Versements ouverts : \x3cb>${MON[data.open_month.month-1]} ${data.open_month.year}\x3c/b>\x3c/div>`:''}
+  ${a.deposit_number?`\x3cdiv class="box" style="border-color:var(--green,#16a34a)">\x3cb>📲 Numéro de dépôt de l’association\x3c/b>\x3cp style="font-size:18px;font-weight:700;margin:6px 0">${esc(a.deposit_number)}\x3c/p>\x3cbutton class="btn alt" style="padding:8px;font-size:14px" onclick="copyVal('${esc(a.deposit_number)}','Numéro de dépôt copié')">Copier le numéro\x3c/button>\x3c/div>`:''}
+  ${data.pending?'\x3cdiv class="box">\x3cb>Cotisation envoyée\x3c/b> : elle est en attente de validation par l’administrateur. Vous recevrez votre reçu par WhatsApp.\x3c/div>':
+   `\x3cdiv class="box">\x3cb>Cotisation\x3c/b>\x3cp class="sub">Effectuez votre dépôt puis indiquez le montant versé et joignez la preuve de paiement.\x3c/p>
+    \x3clabel for="m-amt">Montant réellement versé (FCFA, minimum ${Number(a.min_amount).toLocaleString('fr-FR')})\x3c/label>\x3cinput id="m-amt" type="number" inputmode="numeric" value="${rest>0?rest:a.min_amount}">
+    \x3clabel for="m-mode">Comment avez-vous payé ?\x3c/label>\x3cselect id="m-mode">${MODES.map(x=>`\x3coption>${x}\x3c/option>`).join('')}\x3c/select>
+    ${proofField('m-file')}
+    \x3clabel for="m-ref">Référence de la transaction\x3c/label>\x3cinput id="m-ref" placeholder="ID du SMS de confirmation">
+    \x3cp class="sub err" id="m-err">\x3c/p>\x3cbutton class="btn" id="m-btn" onclick="doDeclare('${esc(token)}','${esc(data.association_id)}',${a.min_amount})">Envoyer ma cotisation\x3c/button>\x3c/div>`}
+  ${data.payments.filter(p=>p.status==='validated').length?`\x3cdiv class="box">\x3cb>Mes versements\x3c/b>${data.payments.filter(p=>p.status==='validated').map(p=>`\x3cdiv class="pay">\x3cspan>${esc(p.date)} · ${esc(p.method)}\x3cbr>\x3cspan class="sub">Reçu ${esc(p.receipt_no||'')}\x3c/span>\x3c/span>\x3cb>${fmt(p.amount)}\x3c/b>\x3c/div>`).join('')}\x3c/div>`:''}
+  \x3cp class="sub" style="text-align:center;margin-top:16px">Pour voir les versements de l’association, demandez le lien de transparence à votre administrateur.\x3c/p>`);
+}
+async function doDeclare(token,assocId,min){
+  const amt=parseInt($('m-amt').value)||0,err=$('m-err'),file=$('m-file').files.item(0);
+  if(amt<=0)return err.textContent='Saisissez un montant supérieur à 0.';
+  if(amt<min)return err.textContent='Montant minimum : '+fmt(min);
+  if(!file)return err.textContent='Joignez la preuve de paiement (photo ou capture).';
+  const btn=$('m-btn');btn.disabled=true;btn.textContent='Envoi…';
+  try{
+    const proof=await uploadProof(file,assocId,token);
+    const {error}=await sb.rpc('member_declare',{p_token:token,p_amount:amt,p_method:$('m-mode').value,p_reference:$('m-ref').value.trim()||null,p_proof_path:proof});
+    if(error)throw error;
+    toast('Cotisation envoyée');viewMember(token);
+  }catch(e){err.textContent=e.message||'Erreur';btn.disabled=false;btn.textContent='Envoyer ma cotisation'}
+}
+
+async function viewTransp(slug){
+  const {data,error}=await sb.rpc('public_transparency',{p_slug:slug});
+  if(error||!data)return page('\x3cdiv class="top">\x3ch1>Page introuvable\x3c/h1>\x3c/div>');
+  const rows=data.rows||new Array();
+  const dt=d=>{const [y,m,j]=d.split('-');return +j+' '+MON[+m-1]+' '+y};
+  const txt='Récapitulatif des versements — '+data.name+'\n'+rows.map((r,i)=>`${i+1}. ${dt(r.date)} : ${fmt(r.amount)}${r.name?' ('+r.name+')':''}`).join('\n')+'\nTOTAL GÉNÉRAL : '+fmt(data.total);
+  page(`\x3cdiv class="top">${data.logo_url?`\x3cimg class="logo" src="${esc(data.logo_url)}" alt="Logo" style="width:72px;height:72px;border-radius:50%;object-fit:cover;margin-bottom:8px">`:''}\x3ch1>${esc(data.name)}\x3c/h1>\x3cp class="sub">Transparence des versements\x3c/p>\x3c/div>
+  ${rows.length?`\x3cdiv class="box" style="overflow-x:auto">\x3ctable>\x3ctr>\x3cth>N°\x3c/th>\x3cth>Date\x3c/th>${data.show_names?'\x3cth>Nom\x3c/th>':''}\x3cth>Montant\x3c/th>\x3c/tr>${rows.map((r,i)=>`\x3ctr>\x3ctd>${i+1}\x3c/td>\x3ctd>${dt(r.date)}\x3c/td>${data.show_names?`\x3ctd>${esc(r.name||'')}\x3c/td>`:''}\x3ctd>${fmt(r.amount)}\x3c/td>\x3c/tr>`).join('')}\x3c/table>\x3c/div>`:'\x3cdiv class="empty">Aucun versement pour le moment.\x3c/div>'}
+  \x3cdiv class="box">\x3cspan class="sub">Total général\x3c/span>\x3cbr>\x3cb style="font-size:24px">${fmt(data.total)}\x3c/b>\x3c/div>
+  \x3ca class="btn wa" target="_blank" rel="noopener" href="${'https://'+'wa.me/?text='+encodeURIComponent(txt)}">Partager sur WhatsApp\x3c/a>`);
+}
+
+if(sb)route();
