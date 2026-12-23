@@ -56,11 +56,35 @@ const brand=a=>`<div class="top">${a.logo_url?`<img class="logo" src="${esc(a.lo
 const banner=a=>a.activity_image_url?`<img src="${esc(a.activity_image_url)}" alt="" style="width:100%;border-radius:12px;margin-top:4px">`:'';
 const depBox=a=>a.deposit_info?`<div class="box"><b>Où verser</b><p style="white-space:pre-wrap;margin:6px 0 0">${esc(a.deposit_info)}</p></div>`:'';
 
+/* ====== Appareil photo (photo prise sur le moment) ====== */
+const CAP={};
+function camField(id,label,facing){return `<div class="box"><b>${label}</b>
+<video id="${id}-v" playsinline autoplay muted style="display:none;width:100%;border-radius:12px;margin-top:8px;background:#000"></video>
+<img id="${id}-p" alt="" style="display:none;width:100%;border-radius:12px;margin-top:8px">
+<button class="btn alt" id="${id}-b" data-facing="${facing}" onclick="camStart('${id}')">📷 Ouvrir l’appareil photo</button>
+<input id="${id}-f" class="hide" type="file" accept="image/*" capture="${facing}" onchange="camFile('${id}',this)"></div>`}
+async function camStart(id){
+  const b=$(id+'-b'),v=$(id+'-v'),p=$(id+'-p');
+  if(b.dataset.live==='1'){
+    const k=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight)),c=document.createElement('canvas');
+    c.width=Math.round(v.videoWidth*k);c.height=Math.round(v.videoHeight*k);c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+    c.toBlob(bl=>{CAP[id]=bl;p.src=URL.createObjectURL(bl);p.style.display='block';v.style.display='none';v.srcObject.getTracks().forEach(t=>t.stop());b.dataset.live='0';b.textContent='📷 Reprendre la photo'},'image/jpeg',0.85);
+    return;
+  }
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:b.dataset.facing},audio:false});
+    v.srcObject=st;v.style.display='block';p.style.display='none';b.dataset.live='1';b.textContent='📸 Prendre la photo';
+  }catch(e){$(id+'-f').click()}
+}
+async function camFile(id,i){const f=i.files[0];if(!f)return;const bl=await compress(f,1280,'image/jpeg');if(!bl)return toast('Image illisible');CAP[id]=bl;$(id+'-p').src=URL.createObjectURL(bl);$(id+'-p').style.display='block';$(id+'-b').textContent='📷 Reprendre la photo'}
+async function uploadBlob(bucket,assocId,prefix,blob){const path=`${assocId}/${prefix}-${Date.now()}.jpg`;const {error}=await sb.storage.from(bucket).upload(path,blob,{contentType:'image/jpeg'});if(error)throw error;return path}
+const teamBox=t=>(t&&t.length)?`<div class="box"><b>Les responsables</b><div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:10px">${t.map(x=>`<div style="text-align:center;width:96px"><img src="${esc(x.photo)}" alt="" style="width:72px;height:72px;border-radius:50%;object-fit:cover"><div style="font-weight:700;font-size:14px">${esc(x.name)}</div><div class="sub">${esc(x.title)}</div></div>`).join('')}</div></div>`:'';
+
 /* ====== Images ====== */
 function compress(file,maxDim,type){maxDim=maxDim||1280;type=type||'image/jpeg';return new Promise(res=>{const img=new Image(),url=URL.createObjectURL(file);img.onload=()=>{const k=Math.min(1,maxDim/Math.max(img.width,img.height)),w=Math.round(img.width*k),h=Math.round(img.height*k),c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);c.toBlob(b=>{URL.revokeObjectURL(url);res(b)},type,0.82)};img.onerror=()=>res(null);img.src=url})}
 async function uploadProof(file,assocId,prefix){if(!file)return null;const blob=await compress(file);if(!blob)throw new Error('Image illisible');const path=`${assocId}/${prefix}-${Date.now()}.jpg`;const {error}=await sb.storage.from('proofs').upload(path,blob,{contentType:'image/jpeg'});if(error)throw error;return path}
 async function uploadPublic(file,assocId,prefix,maxDim,type){const blob=await compress(file,maxDim,type);if(!blob)throw new Error('Image illisible');const path=`${assocId}/${prefix}-${Date.now()}.${type==='image/png'?'png':'jpg'}`;const {error}=await sb.storage.from('logos').upload(path,blob,{contentType:type});if(error)throw error;return sb.storage.from('logos').getPublicUrl(path).data.publicUrl}
-async function fillProofs(){for(const img of document.querySelectorAll('img[data-proof]')){const {data}=await sb.storage.from('proofs').createSignedUrl(img.dataset.proof,3600);if(data)img.src=data.signedUrl}}
+async function fillProofs(){for(const img of document.querySelectorAll('img[data-proof]')){const {data}=await sb.storage.from(img.dataset.bucket||'proofs').createSignedUrl(img.dataset.proof,3600);if(data)img.src=data.signedUrl}}
 
 /* ====== Dates et périodes (jour, semaine, mois) ====== */
 const isoD=d=>d.toISOString().slice(0,10);
@@ -99,6 +123,7 @@ async function viewAdmin(){
     if(error)throw error;
     if(!data.length)return createAssocView();
     S.adm=data[0];S.assoc=data[0].associations;
+    if(!S.adm.display_name||!S.adm.title||!S.adm.face_photo_url)return profileView();
     await loadData();render();
   }catch(e){fatal(e)}
 }
@@ -147,6 +172,38 @@ async function doCreateAssoc(){
   viewAdmin();
 }
 
+/* ----- Profil de l'administrateur (obligatoire) ----- */
+const TITLES=['Président','Vice-président','Trésorier','Secrétaire','Commissaire aux comptes','Responsable'];
+function profileView(){
+  const a=S.adm,custom=a.title&&!TITLES.includes(a.title),done=a.display_name&&a.title&&a.face_photo_url;
+  page(`<div class="top"><h1>Votre profil</h1><p class="sub">Obligatoire : les adhérents verront votre nom, votre fonction et votre photo.</p></div>
+  <div class="box"><label for="pf-n">Votre nom (affiché aux adhérents)</label><input id="pf-n" value="${esc(a.display_name||'')}" autocomplete="name">
+  <label for="pf-t">Votre fonction</label><select id="pf-t">${TITLES.map(t=>`<option${a.title===t?' selected':''}>${t}</option>`).join('')}<option value="__autre"${custom?' selected':''}>Autre fonction…</option></select>
+  <input id="pf-o" placeholder="Précisez la fonction" style="margin-top:8px;${custom?'':'display:none'}" value="${custom?esc(a.title):''}"></div>
+  ${a.face_photo_url?`<div class="box"><span class="sub">Photo actuelle</span><br><img src="${esc(a.face_photo_url)}" alt="" style="width:72px;height:72px;border-radius:50%;object-fit:cover"></div>`:''}
+  ${camField('pf-ph',a.face_photo_url?'Changer ma photo de visage (facultatif)':'Votre photo de visage','user')}
+  <p class="sub err" id="pf-err"></p>
+  <button class="btn" id="pf-btn" onclick="saveProfile()">Enregistrer mon profil</button>
+  ${done?'<button class="btn alt" onclick="render()">Annuler</button>':'<button class="btn alt" onclick="logout()">Se déconnecter</button>'}`);
+  $('pf-t').onchange=e=>{$('pf-o').style.display=e.target.value==='__autre'?'block':'none'};
+}
+async function saveProfile(){
+  const err=$('pf-err'),name=$('pf-n').value.trim();
+  let title=$('pf-t').value;if(title==='__autre')title=$('pf-o').value.trim();
+  if(!name)return err.textContent='Saisissez votre nom.';
+  if(!title)return err.textContent='Indiquez votre fonction.';
+  if(!CAP['pf-ph']&&!S.adm.face_photo_url)return err.textContent='La photo de votre visage est obligatoire.';
+  const btn=$('pf-btn');btn.disabled=true;btn.textContent='Enregistrement…';
+  try{
+    let url=S.adm.face_photo_url;
+    if(CAP['pf-ph']){const path=`${S.assoc.id}/admin-${S.adm.id}-${Date.now()}.jpg`;const {error}=await sb.storage.from('logos').upload(path,CAP['pf-ph'],{contentType:'image/jpeg'});if(error)throw error;url=sb.storage.from('logos').getPublicUrl(path).data.publicUrl}
+    const {error}=await sb.rpc('update_my_admin_profile',{p_assoc:S.assoc.id,p_display:name,p_title:title,p_photo:url});
+    if(error)throw error;
+    delete CAP['pf-ph'];S.adm={...S.adm,display_name:name,title:title,face_photo_url:url};
+    await loadData();render();toast('Profil enregistré');
+  }catch(e){err.textContent=e.message||'Erreur';btn.disabled=false;btn.textContent='Enregistrer mon profil'}
+}
+
 function render(){
   const a=S.assoc;
   page(`${brand(a)}<div class="pills" style="justify-content:center;margin:-4px 0 12px"><button class="pill" onclick="adminsSheet()">👤 Administrateurs</button><button class="pill" onclick="transpSheet()">📋 Transparence</button><button class="pill" onclick="settingsSheet()">⚙ Réglages</button><button class="pill" onclick="logout()">Déconnexion</button></div>
@@ -183,7 +240,7 @@ function memberSheet(id){
   const first=m.full_name.split(' ')[0];
   let h=`${X}<h2>${esc(m.full_name)}</h2><p class="sub">${m.category?esc(m.category)+' · ':''}<span class="st s-${s}">${LAB[s]}</span></p>
   <div class="box">${[m.phone,m.phone2].filter(Boolean).map(p=>`<div class="pay"><span>${esc(show(p))}</span><span><a class="link" href="tel:+${norm(p)}">Appeler</a><a class="link" target="_blank" rel="noopener" href="${wa(p,'')}">WhatsApp</a><a class="link" href="sms:+${norm(p)}">SMS</a></span></div>`).join('')}</div>
-  <div class="box"><b>${fmt(paid)}</b> validés${m.amount_due>0?' sur '+fmt(m.amount_due):''}
+  ${kycBox(m)}<div class="box"><b>${fmt(paid)}</b> validés${m.amount_due>0?' sur '+fmt(m.amount_due):''}
   ${mine.filter(p=>p.status==='validated').map(p=>`<div class="pay"><span>${esc(dfr(p.paid_at))} · ${esc(p.method)}<br><span class="sub">${fmt(p.amount)} · réf. ${esc(p.reference||'—')}</span></span><button class="link" onclick="receiptSheet('${m.id}','${p.id}')">Reçu et preuve</button></div>`).join('')}</div>`;
   mine.filter(p=>p.status==='pending').forEach(p=>{
     h+=`<div class="box" style="border-color:var(--orange)"><b>Cotisation à valider</b><p class="sub">${fmt(p.amount)} · ${esc(p.method)} · réf. ${esc(p.reference||'—')} · ${esc(dfr(p.paid_at))}</p>
@@ -206,6 +263,20 @@ function memberSheet(id){
   ${msgBtns(m,`Bonjour ${first}, voici votre lien personnel pour cotiser (${S.assoc.name}) : ${link(m)}`,'Envoyer le lien par WhatsApp')}</div>`;
   if(canEdit())h+=`<button class="btn red" onclick="delMember('${m.id}')">Supprimer cet adhérent</button>`;
   openSheet(h);fillProofs();
+}
+const kycBox=m=>{
+  const ok=m.id_photo_path&&m.face_photo_path;
+  return `<div class="box"><b>Identité</b> <span class="st ${ok?'s-paid':'s-due'}">${ok?'Dossier complet':'Dossier incomplet'}</span>
+  ${ok?`<p class="sub">Visible par les administrateurs seulement.${m.kyc_consent_at?' Accord donné le '+esc(dfr(String(m.kyc_consent_at).slice(0,10)))+'.':''}</p>
+  <img class="proof" data-bucket="identity" data-proof="${esc(m.id_photo_path)}" alt="Pièce d’identité"><img class="proof" data-bucket="identity" data-proof="${esc(m.face_photo_path)}" alt="Photo du visage">
+  ${canEdit()?`<button class="btn red" onclick="delKyc('${m.id}')">Supprimer ces photos</button>`:''}`:'<p class="sub">L’adhérent doit envoyer sa pièce d’identité et la photo de son visage depuis son lien personnel avant de cotiser.</p>'}</div>`};
+async function delKyc(id){
+  if(!confirm('Supprimer définitivement la pièce d’identité et la photo de cet adhérent ?'))return;
+  const m=S.members.find(x=>x.id===id);
+  const {error}=await sb.from('members').update({id_photo_path:null,face_photo_path:null,kyc_consent_at:null}).eq('id',id);
+  if(error)return toast(error.message);
+  await sb.storage.from('identity').remove([m.id_photo_path,m.face_photo_path]);
+  await loadData();renderDyn();memberSheet(id);toast('Photos supprimées');
 }
 function copyText(id){const m=S.members.find(x=>x.id===id);try{navigator.clipboard.writeText(link(m)).then(()=>toast('Lien copié'),()=>toast('Copie impossible'))}catch(e){toast('Copie impossible')}}
 async function savePay(id){
@@ -302,7 +373,8 @@ async function adminsSheet(){
   if(error)return toast(error.message);
   const me=S.adm.id,txt=r=>r==='gestion'?'Peut gérer':'Consultation seulement';
   openSheet(`${X}<h2>Administrateurs</h2><p class="sub">${data.length} sur 3 places utilisées. « Peut gérer » : enregistre et valide les paiements. « Consultation » : voit sans modifier.</p>
-  ${data.map(a=>`<div class="box"><b>${esc(a.name)}</b>${a.id===me?' <span class="sub">(vous)</span>':''}
+  <button class="btn alt" onclick="profileView();closeSheet()">✏️ Modifier mon profil</button>
+  ${data.map(a=>`<div class="box"><div style="display:flex;gap:12px;align-items:center">${a.face_photo_url?`<img src="${esc(a.face_photo_url)}" alt="" style="width:52px;height:52px;border-radius:50%;object-fit:cover">`:''}<div><b>${esc(a.display_name||a.name)}</b>${a.id===me?' <span class="sub">(vous)</span>':''}<div class="sub">${esc(a.title||'Profil à compléter')}</div></div></div>
    ${canEdit()?`<select onchange="setRole('${a.id}',this.value)" style="margin-top:8px"><option value="gestion"${a.role==='gestion'?' selected':''}>Peut gérer</option><option value="lecture"${a.role==='lecture'?' selected':''}>Consultation seulement</option></select>${a.id!==me?`<button class="btn alt" onclick="removeAdmin('${a.id}')">Retirer</button>`:''}`:`<div class="sub">${txt(a.role)}</div>`}</div>`).join('')}
   ${canEdit()&&data.length<3?`<div class="box"><b>Ajouter un administrateur</b><p class="sub">La personne doit d’abord créer son compte sur ce site (« Créer un compte administrateur ») avec son e-mail. Saisissez ensuite le même e-mail ici.</p>
    <label for="ad-em">E-mail de la personne</label><input id="ad-em" type="email" autocomplete="off">
@@ -379,7 +451,8 @@ async function viewMember(token){
   <div class="box"><b>Bonjour ${esc(first)}</b><br>Versements validés : ${fmt(paid)}${m.amount_due>0?' sur '+fmt(m.amount_due):''}</div>
   ${data.open_period?`<div class="box">Versements ouverts : <b>${esc(periodLabel(data.open_period))}</b></div>`:''}
   ${depBox(a)}
-  ${data.pending?'<div class="box"><b>Cotisation envoyée</b> : elle est en attente de validation par l’administrateur. Vous recevrez votre reçu.</div>':
+  ${teamBox(data.team)}
+  ${!data.kyc_done?kycForm(token,data.association_id):data.pending?'<div class="box"><b>Cotisation envoyée</b> : elle est en attente de validation par l’administrateur. Vous recevrez votre reçu.</div>':
    `<div class="box"><b>Cotisation</b><p class="sub">${fixed?'Le montant est fixé par votre association. Joignez la preuve de paiement.':'Indiquez le montant que vous avez réellement versé et joignez la preuve de paiement.'}</p>
     <label for="m-amt">${fixed?'Montant à verser (FCFA)':'Montant réellement versé (FCFA, minimum '+Number(a.min_amount).toLocaleString('fr-FR')+')'}</label><input id="m-amt" type="number" inputmode="numeric" value="${fixed?a.fixed_amount:(rest>0?rest:a.min_amount)}" ${fixed?'readonly':''}>
     <label for="m-mode">Comment avez-vous payé ?</label><select id="m-mode">${MODES.map(x=>`<option>${x}</option>`).join('')}</select>
@@ -388,6 +461,24 @@ async function viewMember(token){
     <p class="sub err" id="m-err"></p><button class="btn" id="m-btn" onclick="doDeclare('${esc(token)}','${esc(data.association_id)}',${fixed},${fixed?a.fixed_amount:a.min_amount})">Envoyer ma cotisation</button></div>`}
   ${data.payments.filter(p=>p.status==='validated').length?`<div class="box"><b>Mes versements</b>${data.payments.filter(p=>p.status==='validated').map(p=>`<div class="pay"><span>${esc(dfr(p.date))} · ${esc(p.method)}<br><span class="sub">Reçu ${esc(p.receipt_no||'')}</span></span><a class="link" href="${esc(here()+'#r='+p.token)}">Voir le reçu</a><b>${fmt(p.amount)}</b></div>`).join('')}</div>`:''}
   <p class="sub" style="text-align:center;margin-top:16px">Pour voir les versements de l’association, demandez le lien de transparence à votre administrateur.</p>`);
+}
+function kycForm(token,assocId){return `<div class="box"><b>Étape 1 : vérification d’identité</b><p class="sub">Obligatoire avant votre première cotisation. Ces photos ne sont visibles que par les administrateurs de l’association.</p></div>
+${camField('k-id','1. Photo de votre pièce d’identité','environment')}
+${camField('k-face','2. Photo de votre visage','user')}
+<div class="box"><label style="display:flex;gap:8px;align-items:flex-start;color:var(--ink);margin:0"><input type="checkbox" id="k-cs"> J’accepte que ma pièce d’identité et ma photo soient conservées par l’association pour vérifier mon identité, et vues uniquement par ses administrateurs.</label>
+<p class="sub err" id="k-err"></p><button class="btn" id="k-btn" onclick="doKyc('${esc(token)}','${esc(assocId)}')">Envoyer mon dossier</button></div>`}
+async function doKyc(token,assocId){
+  const err=$('k-err');
+  if(!CAP['k-id'])return err.textContent='Prenez la photo de votre pièce d’identité.';
+  if(!CAP['k-face'])return err.textContent='Prenez la photo de votre visage.';
+  if(!$('k-cs').checked)return err.textContent='Votre accord est nécessaire.';
+  const btn=$('k-btn');btn.disabled=true;btn.textContent='Envoi…';
+  try{
+    const p1=await uploadBlob('identity',assocId,token+'-id',CAP['k-id']),p2=await uploadBlob('identity',assocId,token+'-face',CAP['k-face']);
+    const {error}=await sb.rpc('member_submit_kyc',{p_token:token,p_id:p1,p_face:p2});
+    if(error)throw error;
+    delete CAP['k-id'];delete CAP['k-face'];toast('Dossier envoyé');viewMember(token);
+  }catch(e){err.textContent=e.message||'Erreur';btn.disabled=false;btn.textContent='Envoyer mon dossier'}
 }
 async function doDeclare(token,assocId,fixed,ref){
   const amt=parseInt($('m-amt').value)||0,err=$('m-err'),file=$('m-file').files[0];
@@ -419,6 +510,7 @@ async function viewAnnounce(slug){
   ${a.open_period?`<div class="box">Versements ouverts : <b>${esc(periodLabel(a.open_period))}</b></div>`:''}
   <div class="box">${a.amount_mode==='fixe'?'Montant à verser : <b>'+fmt(a.fixed_amount)+'</b>':'Montant libre, minimum <b>'+fmt(a.min_amount)+'</b>'}<br><span class="sub">La preuve de paiement est obligatoire.</span></div>
   ${depBox(a)}
+  ${teamBox(a.team)}
   <p class="sub" style="text-align:center;margin-top:16px">Pour cotiser, ouvrez votre lien personnel reçu par WhatsApp.</p>`);
 }
 async function viewTransp(slug){
