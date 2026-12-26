@@ -78,11 +78,26 @@ async function camStart(id){
 }
 async function camFile(id,i){const f=i.files[0];if(!f)return;const bl=await compress(f,1280,'image/jpeg');if(!bl)return toast('Image illisible');CAP[id]=bl;$(id+'-p').src=URL.createObjectURL(bl);$(id+'-p').style.display='block';$(id+'-b').textContent='📷 Reprendre la photo'}
 async function uploadBlob(bucket,assocId,prefix,blob){const path=`${assocId}/${prefix}-${Date.now()}.jpg`;const {error}=await sb.storage.from(bucket).upload(path,blob,{contentType:'image/jpeg'});if(error)throw error;return path}
+const drawsBox=d=>(d&&d.length)?`<div class="box"><b>🎲 Tirages de la tontine</b>${d.map((x,i)=>`<div class="pay"><span>${i+1}. ${esc(x.winner)} · part n°${x.part_no}<br><span class="sub">${esc(dfr(x.date))} · pot ${fmt(x.pot)}</span></span><span class="st ${x.paid_out?'s-paid':'s-pend'}">${x.paid_out?'Pot remis':'À remettre'}</span></div>`).join('')}</div>`:'';
 const teamBox=t=>(t&&t.length)?`<div class="box"><b>Les responsables</b><div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:10px">${t.map(x=>`<div style="text-align:center;width:96px"><img src="${esc(x.photo)}" alt="" style="width:72px;height:72px;border-radius:50%;object-fit:cover"><div style="font-weight:700;font-size:14px">${esc(x.name)}</div><div class="sub">${esc(x.title)}</div></div>`).join('')}</div></div>`:'';
 
 /* ====== Images ====== */
 function compress(file,maxDim,type){maxDim=maxDim||1280;type=type||'image/jpeg';return new Promise(res=>{const img=new Image(),url=URL.createObjectURL(file);img.onload=()=>{const k=Math.min(1,maxDim/Math.max(img.width,img.height)),w=Math.round(img.width*k),h=Math.round(img.height*k),c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);c.toBlob(b=>{URL.revokeObjectURL(url);res(b)},type,0.82)};img.onerror=()=>res(null);img.src=url})}
 async function uploadProof(file,assocId,prefix){if(!file)return null;const blob=await compress(file);if(!blob)throw new Error('Image illisible');const path=`${assocId}/${prefix}-${Date.now()}.jpg`;const {error}=await sb.storage.from('proofs').upload(path,blob,{contentType:'image/jpeg'});if(error)throw error;return path}
+function loadImg(file){return new Promise((res,rej)=>{const i=new Image(),u=URL.createObjectURL(file);i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('Image illisible'))};i.src=u})}
+async function hashFile(file){
+  if(!file)return {sha:null,phash:null};
+  let sha=null,phash=null;
+  try{const h=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());sha=[...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('')}catch(e){}
+  try{
+    const img=await loadImg(file),c=document.createElement('canvas');c.width=17;c.height=16;
+    const x=c.getContext('2d');x.drawImage(img,0,0,17,16);const d=x.getImageData(0,0,17,16).data;
+    const g=i=>d[i]*0.299+d[i+1]*0.587+d[i+2]*0.114;let bits='';
+    for(let y=0;y<16;y++)for(let i=0;i<16;i++)bits+=g((y*17+i)*4)>g((y*17+i+1)*4)?'1':'0';
+    phash='';for(let i=0;i<256;i+=4)phash+=parseInt(bits.slice(i,i+4),2).toString(16);
+  }catch(e){}
+  return {sha,phash};
+}
 async function uploadPublic(file,assocId,prefix,maxDim,type){const blob=await compress(file,maxDim,type);if(!blob)throw new Error('Image illisible');const path=`${assocId}/${prefix}-${Date.now()}.${type==='image/png'?'png':'jpg'}`;const {error}=await sb.storage.from('logos').upload(path,blob,{contentType:type});if(error)throw error;return sb.storage.from('logos').getPublicUrl(path).data.publicUrl}
 async function fillProofs(){for(const img of document.querySelectorAll('img[data-proof]')){const {data}=await sb.storage.from(img.dataset.bucket||'proofs').createSignedUrl(img.dataset.proof,3600);if(data)img.src=data.signedUrl}}
 
@@ -103,6 +118,7 @@ window.addEventListener('hashchange',route);
 /* ====== ADMINISTRATEURS ====== */
 let S={user:null,adm:null,assoc:null,members:[],pays:[],period:null,filter:'all',q:''};
 const canEdit=()=>S.adm&&S.adm.role==='gestion';
+const reqOf=m=>((S.assoc.amount_mode==='fixe'?S.assoc.fixed_amount:S.assoc.min_amount)||0)*(m.parts||1);
 const paidOf=m=>S.pays.filter(p=>p.member_id===m.id&&p.status==='validated').reduce((a,p)=>a+p.amount,0);
 const pendOf=m=>S.pays.filter(p=>p.member_id===m.id&&p.status==='pending');
 const paidThisPeriod=m=>S.pays.some(p=>p.member_id===m.id&&p.status==='validated'&&(!S.period||(p.paid_at>=S.period.start_date&&p.paid_at<=S.period.end_date)));
@@ -206,7 +222,7 @@ async function saveProfile(){
 
 function render(){
   const a=S.assoc;
-  page(`${brand(a)}<div class="pills" style="justify-content:center;margin:-4px 0 12px"><button class="pill" onclick="adminsSheet()">👤 Administrateurs</button><button class="pill" onclick="transpSheet()">📋 Transparence</button><button class="pill" onclick="settingsSheet()">⚙ Réglages</button><button class="pill" onclick="logout()">Déconnexion</button></div>
+  page(`${brand(a)}<div class="pills" style="justify-content:center;margin:-4px 0 12px"><button class="pill" onclick="adminsSheet()">👤 Administrateurs</button><button class="pill" onclick="transpSheet()">📋 Transparence</button>${a.draw_enabled?'<button class="pill" onclick="tontineSheet()">🎲 Tirage au sort</button>':''}<button class="pill" onclick="settingsSheet()">⚙ Réglages</button><button class="pill" onclick="logout()">Déconnexion</button></div>
   ${a.verse?`<details class="verse"><summary class="sub">📖 Voir le verset</summary><p>${esc(a.verse)}${a.verse_ref?'<br><span class="sub">'+esc(a.verse_ref)+'</span>':''}</p></details>`:''}
   <div class="sum" id="sum"></div><div class="box" id="mo"></div>
   <button class="btn alt" onclick="histSheet()">📊 Historique des versements par mois</button>
@@ -230,7 +246,7 @@ function renderChips(){
 }
 function renderList(){
   const rows=S.members.filter(m=>(S.filter==='all'||statusOf(m)===S.filter)&&m.full_name.toLowerCase().includes(S.q.toLowerCase()));
-  $('list').innerHTML=rows.length?rows.map(m=>{const s=statusOf(m);return `<button class="item" onclick="memberSheet('${m.id}')"><span class="av">${esc(m.full_name[0]||'?')}</span><span class="grow"><div class="nm">${esc(m.full_name)}</div><div class="meta">${m.category?esc(m.category)+' · ':''}${fmt(paidOf(m))}${m.amount_due>0?' sur '+fmt(m.amount_due):' versés'}</div></span><span class="st s-${s}">${LAB[s]}</span></button>`}).join(''):'<div class="empty">Aucun adhérent dans cette liste.</div>';
+  $('list').innerHTML=rows.length?rows.map(m=>{const s=statusOf(m);return `<button class="item" onclick="memberSheet('${m.id}')"><span class="av">${esc(m.full_name[0]||'?')}</span><span class="grow"><div class="nm">${esc(m.full_name)}${pendOf(m).some(p=>p.dup_flag)?' ⚠️':''}</div><div class="meta">${m.category?esc(m.category)+' · ':''}${fmt(paidOf(m))}${m.amount_due>0?' sur '+fmt(m.amount_due):' versés'}</div></span><span class="st s-${s}">${LAB[s]}</span></button>`}).join(''):'<div class="empty">Aucun adhérent dans cette liste.</div>';
 }
 
 /* ----- Fiche adhérent ----- */
@@ -240,10 +256,11 @@ function memberSheet(id){
   const first=m.full_name.split(' ')[0];
   let h=`${X}<h2>${esc(m.full_name)}</h2><p class="sub">${m.category?esc(m.category)+' · ':''}<span class="st s-${s}">${LAB[s]}</span></p>
   <div class="box">${[m.phone,m.phone2].filter(Boolean).map(p=>`<div class="pay"><span>${esc(show(p))}</span><span><a class="link" href="tel:+${norm(p)}">Appeler</a><a class="link" target="_blank" rel="noopener" href="${wa(p,'')}">WhatsApp</a><a class="link" href="sms:+${norm(p)}">SMS</a></span></div>`).join('')}</div>
-  ${kycBox(m)}<div class="box"><b>${fmt(paid)}</b> validés${m.amount_due>0?' sur '+fmt(m.amount_due):''}
+  ${kycBox(m)}${partsBox(m)}<div class="box"><b>${fmt(paid)}</b> validés${m.amount_due>0?' sur '+fmt(m.amount_due):''}
   ${mine.filter(p=>p.status==='validated').map(p=>`<div class="pay"><span>${esc(dfr(p.paid_at))} · ${esc(p.method)}<br><span class="sub">${fmt(p.amount)} · réf. ${esc(p.reference||'—')}</span></span><button class="link" onclick="receiptSheet('${m.id}','${p.id}')">Reçu et preuve</button></div>`).join('')}</div>`;
   mine.filter(p=>p.status==='pending').forEach(p=>{
     h+=`<div class="box" style="border-color:var(--orange)"><b>Cotisation à valider</b><p class="sub">${fmt(p.amount)} · ${esc(p.method)} · réf. ${esc(p.reference||'—')} · ${esc(dfr(p.paid_at))}</p>
+    ${dupWarn(p)}
     ${p.proof_path?`<img class="proof" data-proof="${esc(p.proof_path)}" alt="Preuve envoyée par l’adhérent">`:'<p class="sub">Aucune preuve jointe.</p>'}
     ${canEdit()?`<button class="btn" onclick="validatePay('${p.id}')">Valider</button><button class="btn alt" onclick="refusePay('${p.id}')">Refuser</button>`:''}</div>`});
   if(!canEdit())h+='<div class="box">Vous êtes en consultation : seuls les administrateurs qui peuvent gérer enregistrent les paiements.</div>';
@@ -251,7 +268,7 @@ function memberSheet(id){
     const per=S.period?' ('+periodLabel(S.period)+')':'';
     const remind=`Bonjour ${first}, petit rappel : votre versement${per} n’a pas encore été reçu.${rest>0?' Il reste '+fmt(rest)+'.':''} ${amtLine()}${depLine()}\nPour cotiser et joindre votre preuve : ${link(m)}\nMerci de votre compréhension.`;
     h+=`<div class="box"><b>Enregistrer un paiement</b>
-    <label for="pa-amt">Montant réellement versé (FCFA)</label><input id="pa-amt" type="number" inputmode="numeric" value="${a.amount_mode==='fixe'?a.fixed_amount:(rest>0?rest:a.min_amount)}">
+    <label for="pa-amt">Montant réellement versé (FCFA)</label><input id="pa-amt" type="number" inputmode="numeric" value="${a.amount_mode==='fixe'?reqOf(m):(rest>0?rest:reqOf(m))}">
     <label for="pa-mode">Mode de paiement</label><select id="pa-mode">${MODES.map(x=>`<option>${x}</option>`).join('')}</select>
     ${proofField('pa-file')}
     <label for="pa-ref">Référence de la transaction</label><input id="pa-ref" placeholder="ID du SMS de confirmation">
@@ -264,6 +281,12 @@ function memberSheet(id){
   if(canEdit())h+=`<button class="btn red" onclick="delMember('${m.id}')">Supprimer cet adhérent</button>`;
   openSheet(h);fillProofs();
 }
+const dupWarn=p=>{
+  if(!p.dup_flag)return '';
+  const o=S.pays.find(x=>x.id===p.dup_of),mm=o&&S.members.find(x=>x.id===o.member_id);
+  const who=o?`${mm?esc(mm.full_name):'un adhérent'} (${esc(dfr(o.paid_at))}, ${fmt(o.amount)})`:'un autre paiement';
+  const txt={exact:'Cette preuve est le même fichier que celle de',reference:'Cette référence de transaction a déjà été utilisée par',similaire:'Cette image ressemble fortement à celle de'}[p.dup_flag];
+  return `<div class="box" style="border-color:var(--red)"><b class="err">⚠️ Doublon possible</b><p class="sub">${txt} ${who}.${p.dup_flag==='similaire'?' (écart '+p.dup_distance+'/256)':''} ${p.status==='pending'?'Vérifiez avec le SMS de l’opérateur avant de valider.':'Vérifiez ce paiement.'}</p></div>`};
 const kycBox=m=>{
   const ok=m.id_photo_path&&m.face_photo_path;
   return `<div class="box"><b>Identité</b> <span class="st ${ok?'s-paid':'s-due'}">${ok?'Dossier complet':'Dossier incomplet'}</span>
@@ -282,16 +305,20 @@ function copyText(id){const m=S.members.find(x=>x.id===id);try{navigator.clipboa
 async function savePay(id){
   const amt=parseInt($('pa-amt').value)||0;
   if(amt<=0)return toast('Saisissez un montant supérieur à 0');
-  if(S.assoc.amount_mode!=='fixe'&&amt<S.assoc.min_amount)return toast('Montant minimum : '+fmt(S.assoc.min_amount));
+  const mm=S.members.find(x=>x.id===id);
+  if(S.assoc.amount_mode!=='fixe'&&amt<reqOf(mm))return toast('Montant minimum : '+fmt(reqOf(mm)));
   const btn=$('pa-btn');btn.disabled=true;btn.textContent='Enregistrement…';
   try{
+    const hf=await hashFile($('pa-file').files[0]);
     const proof=await uploadProof($('pa-file').files[0],S.assoc.id,'a');
-    const {data,error}=await sb.from('payments').insert({association_id:S.assoc.id,member_id:id,amount:amt,method:$('pa-mode').value,reference:$('pa-ref').value.trim()||null,proof_path:proof,status:'validated',declared_by:'admin'}).select().single();
+    const {data,error}=await sb.from('payments').insert({association_id:S.assoc.id,member_id:id,amount:amt,method:$('pa-mode').value,reference:$('pa-ref').value.trim()||null,proof_path:proof,proof_sha:hf.sha,proof_phash:hf.phash,status:'validated',declared_by:'admin'}).select().single();
     if(error)throw error;
     await loadData();renderDyn();receiptSheet(id,data.id,true);
   }catch(e){toast(e.message||'Erreur');btn.disabled=false;btn.textContent='Enregistrer et créer le reçu'}
 }
 async function validatePay(pid){
+  const pp=S.pays.find(x=>x.id===pid);
+  if(pp&&pp.dup_flag&&!confirm('⚠️ Doublon possible détecté sur cette preuve. Valider quand même ?'))return;
   const {error}=await sb.rpc('validate_payment',{p_id:pid});
   if(error)return toast(error.message);
   const p=S.pays.find(x=>x.id===pid);await loadData();renderDyn();receiptSheet(p.member_id,pid,true);
@@ -312,6 +339,7 @@ function receiptSheet(mid,pid,fresh){
   const url=here()+'#r='+p.public_token,first=m.full_name.split(' ')[0];
   const msg=`Bonjour ${first}, nous confirmons la réception de votre cotisation : ${fmt(p.amount)}, payée par ${p.method} le ${dfr(p.paid_at)}. Reçu n° ${p.receipt_no}.\nVotre reçu : ${url}\nMerci !`;
   openSheet(`${X}<h2>${fresh?'Paiement enregistré':'Reçu de cotisation'}</h2>
+  ${dupWarn(p)}
   ${a.logo_url?`<img class="logo" style="display:block;margin:10px auto 0" src="${esc(a.logo_url)}" alt="">`:''}
   <div class="rc"><span class="sub">Reçu n°</span><b>${esc(p.receipt_no||'—')}</b><div>${esc(m.full_name)}</div><div>${fmt(p.amount)} · ${esc(p.method)}</div><div class="sub">${esc(dfr(p.paid_at))} · réf. ${esc(p.reference||'—')}</div></div>
   ${p.proof_path?`<p class="sub" style="margin-top:14px">Preuve du dépôt</p><img class="proof" data-proof="${esc(p.proof_path)}" alt="Preuve du dépôt">`:''}
@@ -326,6 +354,7 @@ function addSheet(){
   ${phoneField('ph2','Second numéro (facultatif)')}
   <p class="sub">Choisissez le pays : l’indicatif est ajouté automatiquement.</p>
   <label for="ct">Catégorie (facultatif)</label><select id="ct"><option value="">—</option>${CATS.map(c=>`<option>${c}</option>`).join('')}</select>
+  ${S.assoc.type==='tontine'?'<label for="pt">Nombre de parts dans la tontine (5 au maximum)</label><select id="pt">'+[1,2,3,4,5].map(n=>`<option>${n}</option>`).join('')+'</select>':''}
   <label for="du">Montant attendu en FCFA (facultatif, laissez 0 si le montant est libre)</label><input id="du" type="number" inputmode="numeric" value="0">
   <label style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" id="cs"> L’adhérent accepte que son nom et son numéro soient enregistrés pour le suivi des cotisations.</label>
   <p class="sub err" id="ad-err"></p><button class="btn" onclick="saveMember()">Ajouter l’adhérent</button>`);
@@ -336,7 +365,7 @@ async function saveMember(){
   if(r1.empty||!r1.n)return err.textContent='Numéro principal invalide : vérifiez le pays et le numéro.';
   if(!r2.empty&&!r2.n)return err.textContent='Le second numéro est invalide.';
   if(!$('cs').checked)return err.textContent='L’accord de l’adhérent est nécessaire.';
-  const {error}=await sb.from('members').insert({association_id:S.assoc.id,full_name:n,phone:'+'+r1.n,phone2:r2.n?'+'+r2.n:null,category:$('ct').value||null,amount_due:parseInt($('du').value)||0,consent:true,consent_at:new Date().toISOString()});
+  const {error}=await sb.from('members').insert({association_id:S.assoc.id,full_name:n,phone:'+'+r1.n,phone2:r2.n?'+'+r2.n:null,category:$('ct').value||null,parts:$('pt')?(parseInt($('pt').value)||1):1,amount_due:parseInt($('du').value)||0,consent:true,consent_at:new Date().toISOString()});
   if(error)return err.textContent=error.message;
   await loadData();renderDyn();closeSheet();toast('Adhérent ajouté');
 }
@@ -400,6 +429,49 @@ async function removeAdmin(id){
   adminsSheet();
 }
 
+/* ----- Tirage au sort (facultatif) : parts, cycle, tirage ----- */
+const partsBox=m=>S.assoc.type!=='tontine'?'':`<div class="box"><b>Parts dans la tontine</b>${canEdit()?`<select onchange="setParts('${m.id}',this.value)" style="margin-top:8px">${[1,2,3,4,5].map(n=>`<option${(m.parts||1)===n?' selected':''}>${n}</option>`).join('')}</select>`:' : <b>'+(m.parts||1)+'</b>'}<p class="sub">Cotisation à chaque tour : ${fmt(reqOf(m))}</p></div>`;
+async function setParts(id,v){const {error}=await sb.from('members').update({parts:parseInt(v)||1}).eq('id',id);if(error)return toast(error.message);await loadData();renderDyn();memberSheet(id);toast('Parts modifiées')}
+async function tontineSheet(){
+  const a=S.assoc,per=S.period;
+  const [c,d]=await Promise.all([
+    sb.from('tontine_cycles').select('*').eq('association_id',a.id).order('started_at',{ascending:false}).limit(1),
+    sb.from('tontine_draws').select('*').eq('association_id',a.id).order('drawn_at',{ascending:false})]);
+  if(c.error||d.error)return toast((c.error||d.error).message);
+  const cyc=c.data[0],active=cyc&&cyc.status==='actif',draws=cyc?d.data.filter(x=>x.cycle_id===cyc.id):[],act=active?draws:[];
+  const total=S.members.reduce((t,m)=>t+(m.parts||1),0);
+  const paidIn=m=>per?S.pays.filter(p=>p.member_id===m.id&&p.status==='validated'&&p.paid_at>=per.start_date&&p.paid_at<=per.end_date).reduce((t,p)=>t+p.amount,0):0;
+  const upToDate=m=>!!per&&paidIn(m)>=reqOf(m);
+  const drawn=m=>act.filter(x=>x.member_id===m.id).length;
+  const eligible=S.members.reduce((t,m)=>t+(upToDate(m)?(m.parts||1)-drawn(m):0),0);
+  const done=!!per&&act.some(x=>x.period_start===per.start_date);
+  openSheet(`${X}<h2>🎲 Tirage au sort</h2>
+  <div class="box"><b>${active?'Cycle en cours':'Aucun cycle en cours'}</b><p class="sub">${total} parts au total · ${act.length} tirées · ${Math.max(total-act.length,0)} restantes</p>
+  <p class="sub">Période : ${per?esc(periodLabel(per)):'aucune période ouverte'}</p>
+  <p class="sub">Parts à jour pouvant être tirées ce tour : <b>${eligible}</b></p>
+  ${canEdit()?(!per?'<p class="sub">Ouvrez d’abord une période de versement.</p>':(done?'<p class="sub">Le tirage de cette période est déjà fait.</p>':(eligible>0?'<button class="btn" onclick="doDraw()">🎲 Tirer au sort ce tour</button>':'<p class="sub">Aucune part éligible pour le moment.</p>'))):''}
+  ${canEdit()&&cyc?'<button class="btn alt" onclick="newCycle()">Commencer un nouveau cycle</button>':''}</div>
+  <div class="box"><b>Qui est à jour ce tour</b>${S.members.length?S.members.map(m=>`<div class="pay"><span>${esc(m.full_name)}<br><span class="sub">${m.parts||1} part${(m.parts||1)>1?'s':''} · tirée${drawn(m)>1?'s':''} : ${drawn(m)}/${m.parts||1} · doit ${fmt(reqOf(m))}</span></span><span class="st ${upToDate(m)?'s-paid':'s-due'}">${upToDate(m)?'À jour':'Pas à jour'}</span></div>`).join(''):'<p class="sub">Aucun adhérent.</p>'}</div>
+  <div class="box"><b>Historique des tirages</b>${draws.length?draws.map(x=>`<div class="pay"><span><b>${esc(x.member_name)}</b> · part n°${x.part_no}<br><span class="sub">${esc(dfr(x.drawn_at.slice(0,10)))} · pot ${fmt(x.pot_amount)}</span></span>${x.paid_out?'<span class="st s-paid">Pot remis</span>':(canEdit()?`<button class="link" onclick="markPaid('${x.id}')">Marquer remis</button>`:'<span class="st s-pend">À remettre</span>')}</div>`).join(''):'<p class="sub">Aucun tirage pour le moment.</p>'}</div>`);
+}
+async function doDraw(){
+  if(!confirm('Lancer le tirage au sort ? Il est définitif et ne peut pas être refait.'))return;
+  const {data,error}=await sb.rpc('tontine_draw',{p_assoc:S.assoc.id});
+  if(error)return toast(error.message);
+  const msg=`🎲 Tirage de la tontine (${periodLabel(S.period)}) : ${data.member_name} (part n°${data.part_no}) reçoit le pot de ${fmt(data.pot_amount)}.\nTous les tirages : ${here()}#t=${S.assoc.slug}`;
+  openSheet(`${X}<h2>🎉 Résultat du tirage</h2><div class="rc"><b>${esc(data.member_name)}</b><div>Part n°${data.part_no}</div><div class="sub">Pot : ${fmt(data.pot_amount)}</div></div>
+  <div class="msg" style="margin-top:12px">${esc(msg)}</div>
+  <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">Annoncer sur WhatsApp</a>
+  <button class="btn alt" onclick="tontineSheet()">Retour au tirage</button>`);
+}
+async function markPaid(id){const {error}=await sb.rpc('tontine_mark_paid',{p_draw:id});if(error)return toast(error.message);toast('Pot marqué comme remis');tontineSheet()}
+async function newCycle(){
+  if(!confirm('Commencer un nouveau cycle ? Toutes les parts pourront de nouveau être tirées.'))return;
+  const {error}=await sb.rpc('tontine_new_cycle',{p_assoc:S.assoc.id});
+  if(error)return toast(error.message);
+  toast('Nouveau cycle commencé');tontineSheet();
+}
+
 /* ----- Réglages et transparence ----- */
 function settingsSheet(){
   const a=S.assoc,ro=canEdit()?'':'disabled';
@@ -407,6 +479,8 @@ function settingsSheet(){
   openSheet(`${X}<h2>Réglages de l’association</h2>
   <label for="s-n">Nom</label><input id="s-n" value="${esc(a.name)}" ${ro}>
   <label for="s-s">Sous-titre (par exemple l’année)</label><input id="s-s" value="${esc(a.sub_title||'')}" ${ro}>
+  <label for="s-ty">Type</label><select id="s-ty" ${ro}>${opt([['religieuse','Association religieuse ou autre'],['tontine','Tontine']],a.type)}</select>
+  <label style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" id="s-dr" ${a.draw_enabled?'checked':''} ${ro}> Activer le tirage au sort (désigne qui reçoit le pot). Facultatif, désactivé par défaut.</label>
   <label for="s-pk">Les versements s’ouvrent par</label><select id="s-pk" ${ro}>${opt([['jour','Jour'],['semaine','Semaine'],['mois','Mois']],a.period_kind)}</select>
   <label for="s-am">Type de montant</label><select id="s-am" ${ro}>${opt([['libre','Montant libre : l’adhérent indique ce qu’il a versé'],['fixe','Montant fixe obligatoire']],a.amount_mode)}</select>
   <label for="s-fx">Montant fixe en FCFA (si « montant fixe »)</label><input id="s-fx" type="number" inputmode="numeric" value="${a.fixed_amount||0}" ${ro}>
@@ -424,7 +498,7 @@ function settingsSheet(){
 async function saveSettings(){
   const btn=$('s-btn');btn.disabled=true;btn.textContent='Enregistrement…';
   try{
-    const patch={name:$('s-n').value.trim()||S.assoc.name,sub_title:$('s-s').value.trim(),min_amount:Math.max(0,parseInt($('s-m').value)||0),verse:$('s-v').value.trim(),verse_ref:$('s-r').value.trim(),show_names:$('s-sh').checked,period_kind:$('s-pk').value,amount_mode:$('s-am').value,fixed_amount:Math.max(0,parseInt($('s-fx').value)||0),deposit_info:$('s-d').value.trim()};
+    const patch={name:$('s-n').value.trim()||S.assoc.name,sub_title:$('s-s').value.trim(),min_amount:Math.max(0,parseInt($('s-m').value)||0),verse:$('s-v').value.trim(),verse_ref:$('s-r').value.trim(),show_names:$('s-sh').checked,type:$('s-ty').value,draw_enabled:$('s-dr').checked,period_kind:$('s-pk').value,amount_mode:$('s-am').value,fixed_amount:Math.max(0,parseInt($('s-fx').value)||0),deposit_info:$('s-d').value.trim()};
     if(patch.amount_mode==='fixe'&&patch.fixed_amount<=0)throw new Error('Indiquez le montant fixe.');
     const lf=$('s-logo').files[0],af=$('s-img').files[0];
     if(lf)patch.logo_url=await uploadPublic(lf,S.assoc.id,'logo',512,'image/png');
@@ -446,19 +520,20 @@ function transpSheet(){
 async function viewMember(token){
   const {data,error}=await sb.rpc('member_get',{p_token:token});
   if(error||!data)return page('<div class="top"><h1>Lien invalide</h1><p class="sub">Demandez un nouveau lien à votre association.</p></div>');
-  const a=data.association,m=data.member,paid=data.paid,rest=Math.max(m.amount_due-paid,0),first=m.name.split(' ')[0],fixed=a.amount_mode==='fixe';
+  const a=data.association,m=data.member,paid=data.paid,rest=Math.max(m.amount_due-paid,0),first=m.name.split(' ')[0],fixed=a.amount_mode==='fixe',req=data.required||((fixed?a.fixed_amount:a.min_amount)*(data.parts||1));
   page(`${brand(a)}${banner(a)}
   <div class="box"><b>Bonjour ${esc(first)}</b><br>Versements validés : ${fmt(paid)}${m.amount_due>0?' sur '+fmt(m.amount_due):''}</div>
+  ${(data.parts||1)>1?`<div class="box">Vous avez <b>${data.parts} parts</b> : cotisation à chaque tour = <b>${fmt(req)}</b>.</div>`:''}
   ${data.open_period?`<div class="box">Versements ouverts : <b>${esc(periodLabel(data.open_period))}</b></div>`:''}
   ${depBox(a)}
   ${teamBox(data.team)}
   ${!data.kyc_done?kycForm(token,data.association_id):data.pending?'<div class="box"><b>Cotisation envoyée</b> : elle est en attente de validation par l’administrateur. Vous recevrez votre reçu.</div>':
    `<div class="box"><b>Cotisation</b><p class="sub">${fixed?'Le montant est fixé par votre association. Joignez la preuve de paiement.':'Indiquez le montant que vous avez réellement versé et joignez la preuve de paiement.'}</p>
-    <label for="m-amt">${fixed?'Montant à verser (FCFA)':'Montant réellement versé (FCFA, minimum '+Number(a.min_amount).toLocaleString('fr-FR')+')'}</label><input id="m-amt" type="number" inputmode="numeric" value="${fixed?a.fixed_amount:(rest>0?rest:a.min_amount)}" ${fixed?'readonly':''}>
+    <label for="m-amt">${fixed?'Montant à verser (FCFA)':'Montant réellement versé (FCFA, minimum '+Number(req).toLocaleString('fr-FR')+')'}</label><input id="m-amt" type="number" inputmode="numeric" value="${fixed?req:(rest>0?rest:req)}" ${fixed?'readonly':''}>
     <label for="m-mode">Comment avez-vous payé ?</label><select id="m-mode">${MODES.map(x=>`<option>${x}</option>`).join('')}</select>
     ${proofField('m-file')}
     <label for="m-ref">Référence de la transaction</label><input id="m-ref" placeholder="ID du SMS de confirmation">
-    <p class="sub err" id="m-err"></p><button class="btn" id="m-btn" onclick="doDeclare('${esc(token)}','${esc(data.association_id)}',${fixed},${fixed?a.fixed_amount:a.min_amount})">Envoyer ma cotisation</button></div>`}
+    <p class="sub err" id="m-err"></p><button class="btn" id="m-btn" onclick="doDeclare('${esc(token)}','${esc(data.association_id)}',${fixed},${req})">Envoyer ma cotisation</button></div>`}
   ${data.payments.filter(p=>p.status==='validated').length?`<div class="box"><b>Mes versements</b>${data.payments.filter(p=>p.status==='validated').map(p=>`<div class="pay"><span>${esc(dfr(p.date))} · ${esc(p.method)}<br><span class="sub">Reçu ${esc(p.receipt_no||'')}</span></span><a class="link" href="${esc(here()+'#r='+p.token)}">Voir le reçu</a><b>${fmt(p.amount)}</b></div>`).join('')}</div>`:''}
   <p class="sub" style="text-align:center;margin-top:16px">Pour voir les versements de l’association, demandez le lien de transparence à votre administrateur.</p>`);
 }
@@ -488,8 +563,9 @@ async function doDeclare(token,assocId,fixed,ref){
   if(!file)return err.textContent='Joignez la preuve de paiement (photo ou capture).';
   const btn=$('m-btn');btn.disabled=true;btn.textContent='Envoi…';
   try{
+    const hf=await hashFile(file);
     const proof=await uploadProof(file,assocId,token);
-    const {error}=await sb.rpc('member_declare',{p_token:token,p_amount:amt,p_method:$('m-mode').value,p_reference:$('m-ref').value.trim()||null,p_proof_path:proof});
+    const {error}=await sb.rpc('member_declare',{p_token:token,p_amount:amt,p_method:$('m-mode').value,p_reference:$('m-ref').value.trim()||null,p_proof_path:proof,p_sha:hf.sha,p_phash:hf.phash});
     if(error)throw error;
     toast('Cotisation envoyée');viewMember(token);
   }catch(e){err.textContent=e.message||'Erreur';btn.disabled=false;btn.textContent='Envoyer ma cotisation'}
@@ -521,6 +597,7 @@ async function viewTransp(slug){
   page(`<div class="top"><h1>${esc(data.name)}</h1><p class="sub">Transparence des versements</p></div>
   ${rows.length?`<div class="box" style="overflow-x:auto"><table><tr><th>N°</th><th>Date</th>${data.show_names?'<th>Nom</th>':''}<th>Montant</th></tr>${rows.map((r,i)=>`<tr><td>${i+1}</td><td>${dfr(r.date)}</td>${data.show_names?`<td>${esc(r.name||'')}</td>`:''}<td>${fmt(r.amount)}</td></tr>`).join('')}</table></div>`:'<div class="empty">Aucun versement pour le moment.</div>'}
   <div class="box"><span class="sub">Total général</span><br><b style="font-size:24px">${fmt(data.total)}</b></div>
+  ${drawsBox(data.draws)}
   <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Partager sur WhatsApp</a>`);
 }
 
