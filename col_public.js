@@ -84,6 +84,7 @@ async function viewTrack(token){
   :s==='refused'?'<div class="box" style="border-color:var(--red)"><b class="err">Versement refusé</b><p class="sub">L’administrateur n’a pas pu valider ce versement. Contactez-le, ou refaites un envoi avec une preuve lisible.</p></div>'
   :`<div class="box"><b>Versement reçu : en attente de validation</b><p class="sub">${esc(d.name)} · ${fmt(d.amount)} · ${esc(d.method)}. Cette page se met à jour toute seule dès que l’administrateur valide : votre reçu numéroté s’affichera ici.</p></div>`}
   <div class="box"><span class="sub">Total collecté</span><br><b style="font-size:22px">${fmt(d.total)}</b>${bar(d.total,d.goal)}</div>
+  ${s==='validated'?`<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Mon reçu n° '+d.receipt_no+' ('+fmt(d.amount)+') pour « '+d.title+' » ('+d.assoc_name+') : '+location.href)}">Envoyer mon reçu sur WhatsApp</a>`:''}
   <a class="btn" href="#c=${esc(d.slug)}">Voir la collecte et les versements</a>
   <button class="btn alt" onclick="colCopy(location.href)">Copier mon lien de suivi</button>`);
   if(s==='pending')POLL=setInterval(async()=>{
