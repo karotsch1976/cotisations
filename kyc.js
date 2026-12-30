@@ -1,22 +1,27 @@
-/* ====== Identité : approuver ou rejeter avec motif ====== */
+/* ====== Identité : approuver ou rejeter avec motif (v2) ====== */
 (function(){
 const MOTIFS=['Photo floue ou illisible','Pièce d’identité expirée ou incomplète','Le visage n’est pas visible','La photo ne correspond pas à la pièce','Autre motif'];
 const rpc=async(n,a)=>{const {data,error}=await sb.rpc(n,a||{});if(error)throw error;return data};
 const d10=s=>String(s||'').slice(0,10);
-function augment(id){
-  const m=S.members.find(x=>x.id===id),sheet=$('sheet');if(!m||!sheet)return;
-  const box=[...sheet.querySelectorAll('.box')].find(b=>{const t=b.querySelector('b');return t&&t.textContent.trim()==='Identité'});
-  if(!box)return;
+function augment(){
+  const sheet=$('sheet');if(!sheet)return;
+  const box=[...sheet.querySelectorAll('.box')].find(b=>/^Identité/.test(b.textContent.trim()));
+  if(!box||box.dataset.k)return;
+  const b0=box.querySelector('[onclick*="delKyc"],[onclick*="kycAssist"]');if(!b0)return;
+  const mt=/'([^']+)'/.exec(b0.getAttribute('onclick'));if(!mt)return;
+  box.dataset.k='1';
+  const id=mt[1],m=S.members.find(x=>x.id===id);if(!m)return;
   const has=m.id_photo_path&&m.face_photo_path;let h='';
   if(has){
     const ok=m.kyc_status==='approved';
     h+=`<p class="sub"><span class="st ${ok?'s-paid':'s-pend'}">${ok?'Approuvé':'À vérifier'}</span>${ok&&m.kyc_checked_at?' le '+esc(dfr(d10(m.kyc_checked_at))):''}</p>`;
-    if(canEdit())h+=`${ok?'':`<button class="btn" onclick="kycApprove('${id}')">✔ Approuver le dossier</button>`}<button class="btn red" onclick="kycRejectForm('${id}')">Rejeter avec motif</button>`;
+    if(canEdit())h+=(ok?'':`<button class="btn" onclick="kycApprove('${id}')">✔ Approuver le dossier</button>`)+`<button class="btn red" onclick="kycRejectForm('${id}')">Rejeter avec motif</button>`;
   }else if(m.kyc_status==='rejected'){
     h+=`<p class="sub err">Dossier rejeté${m.kyc_checked_at?' le '+esc(dfr(d10(m.kyc_checked_at))):''} : ${esc(m.kyc_reject_reason||'')}. L’adhérent doit renvoyer ses photos depuis son lien personnel.</p>`;
   }
   if(h){const d=document.createElement('div');d.innerHTML=h;box.appendChild(d)}
 }
+function safe(){try{augment()}catch(e){const s=$('sheet');if(s){const p=document.createElement('p');p.className='sub err';p.textContent='Erreur identité : '+(e.message||e);s.appendChild(p)}}}
 async function kycApprove(id){
   try{await rpc('kyc_approve',{p_member:id});await loadData();renderDyn();memberSheet(id);toast('Dossier approuvé')}catch(e){toast(e.message||'Erreur')}
 }
@@ -39,9 +44,8 @@ async function kycReject(id){
   }catch(e){err.textContent=e.message||'Erreur';b.disabled=false;b.textContent='Rejeter et supprimer les photos'}
 }
 Object.assign(window,{kycApprove,kycRejectForm,kycReject});
-
-const M0=window.memberSheet;
-if(M0)window.memberSheet=function(id){const r=M0.apply(this,arguments);try{augment(id)}catch(e){}return r};
+const sh=$('sheet');
+if(sh)new MutationObserver(safe).observe(sh,{childList:true,subtree:true});
 
 const K0=window.kycForm;
 if(K0)window.kycForm=function(token,assocId){
