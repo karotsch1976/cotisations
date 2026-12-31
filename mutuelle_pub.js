@@ -1,13 +1,13 @@
 /* ====== Mutuelle : page publique de transparence #u=slug ====== */
 (function(){
 const rpc=async(n,a)=>{const {data,error}=await sb.rpc(n,a||{});if(error)throw error;return data};
-const cnt=(t,v)=>`<div style="background:var(--card,#16241c);border:1px solid var(--line);border-radius:14px;padding:10px 12px"><span class="sub">${t}</span><b style="display:block;font-size:17px;margin-top:2px">${fmt(v||0)}</b></div>`;
+const cnt=(t,v,w)=>`<div style="${w?'grid-column:1/-1;':''}background:var(--card,#16241c);border:1px solid var(--line);border-radius:14px;padding:10px 12px"><span class="sub">${t}</span><b style="display:block;font-size:17px;margin-top:2px">${fmt(v||0)}</b></div>`;
 async function viewMutPublic(slug){
   let d=null;try{d=await rpc('mutuelle_public',{p_slug:slug})}catch(e){}
   if(!d)return page('<div class="top"><h1>Page introuvable</h1></div>');
   setCur(d.currency);const c=d.counters||{},ms=d.members||[];
   page(`${brand({name:d.name,logo_url:d.logo,sub_title:'Transparence de la mutuelle'})}
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0">${cnt('Cotisations encaissées',c.cotisations)}${cnt('Avances accordées',c.avances)}${cnt('Total remboursé',c.rembourse)}${cnt('Reste à rembourser',c.reste)}</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0">${cnt('Solde en caisse',c.caisse,1)}${cnt('Cotisations encaissées',c.cotisations)}${cnt('Avances accordées',c.avances)}${cnt('Total remboursé',c.rembourse)}${cnt('Reste à rembourser',c.reste)}</div>
   <div class="box"><b>Membres à jour : ${d.active_count||0}</b>${ms.length?'<div style="margin-top:8px">'+ms.map(m=>`<div class="sub">✔ ${esc(m)}</div>`).join('')+'</div>':'<p class="sub">Les noms ne sont pas affichés publiquement.</p>'}</div>
   <p class="sub" style="text-align:center;margin-top:12px">Les montants individuels et les demandes d’avance restent confidentiels.</p>`);
 }
