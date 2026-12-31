@@ -55,6 +55,7 @@ function tidy(){
   function sort(){
     const a=more.querySelector('#h-a'),o=more.querySelector('#h-o');
     [...box.children].forEach(b=>{
+      if(/Collectes/.test(b.textContent)){const t=b.textContent.replace(/\((\d+) à valider\)/,'($1)');if(t!==b.textContent)b.textContent=t}
       if(b===plus||b.tagName!=='BUTTON'||isMain(b))return;
       if(/Déconnexion/.test(b.textContent))b.style.color='var(--red)';
       (isOwner(b)?o:a).appendChild(b);
@@ -69,6 +70,7 @@ function tidy(){
   if(h){h.style.padding='8px';h.style.fontSize='14px';h.style.margin='0 0 6px'}
   const fixMo=()=>{const m=document.getElementById('mo');if(!m)return;
     const sp=m.querySelector('span.sub');
+    const rb=m.querySelector('.btn');if(rb&&/^Signaler la reprise : /.test(rb.textContent)){rb.title=rb.textContent;rb.textContent=rb.textContent.replace('Signaler la reprise : ','Reprise : ')}
     if(sp&&/Aucune période/.test(sp.textContent)){sp.textContent='Période : aucune ouverte';const bt=m.querySelector('.btn');if(bt&&bt.textContent.indexOf('Ouvrir')===0&&bt.textContent!=='Ouvrir'){bt.title=bt.textContent;bt.textContent='Ouvrir'}}};
   const fixCh=()=>{document.querySelectorAll('#chips .chip').forEach(c=>{if(/^À valider/.test(c.textContent))c.textContent=c.textContent.replace('À valider','Valider')})};
   const mo=document.getElementById('mo'),ch=document.getElementById('chips');
