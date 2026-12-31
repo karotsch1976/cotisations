@@ -48,7 +48,7 @@ async function tryMember(){
   };
 }
 /* ---------- écran du bureau : remboursements à valider ---------- */
-let admBusy=false;
+let admBusy=false,dirty=0;
 async function tryAdmin(){
   const sh=document.getElementById('sheet');if(!sh||admBusy||document.getElementById('mu-rq'))return;
   const g=sh.querySelector('.mu-g');if(!g||g.dataset.rq||typeof S==='undefined'||!S.assoc||S.assoc.type!=='mutuelle')return;
@@ -66,11 +66,11 @@ async function tryAdmin(){
 }
 async function mbOk(id,amt){
   if(!confirm('Valider ce remboursement de '+fmt(amt)+' ? Vérifiez que le montant correspond à la photo.'))return;
-  try{const r=await rpc('repay_request_decide',{p_request:id,p_ok:true});toast('Reçu '+r.receipt_no+' créé');muList()}catch(e){toast(e.message||'Erreur')}
+  try{const r=await rpc('repay_request_decide',{p_request:id,p_ok:true});toast('Reçu '+r.receipt_no+' créé');dirty=1;muList()}catch(e){toast(e.message||'Erreur')}
 }
 async function mbNo(id){
   const why=prompt('Motif du refus (visible par le membre)');if(why===null)return;
-  try{await rpc('repay_request_decide',{p_request:id,p_ok:false,p_reason:why});toast('Remboursement refusé');muList()}catch(e){toast(e.message||'Erreur')}
+  try{await rpc('repay_request_decide',{p_request:id,p_ok:false,p_reason:why});toast('Remboursement refusé');dirty=1;muList()}catch(e){toast(e.message||'Erreur')}
 }
 Object.assign(window,{mbOk,mbNo});
 /* ---------- accueil du bureau : rappel ---------- */
@@ -84,6 +84,20 @@ async function tryHome(){
   const k=document.createElement('div');k.className='sub';k.style.cssText='text-align:center;margin-top:6px;color:var(--amber,#f0a040)';
   k.textContent='⏳ '+rows.length+' remboursement'+(rows.length>1?'s':'')+' à valider';row.appendChild(k);
 }
+/* ---------- accueil : solde en caisse bien visible + mise à jour à la fermeture ---------- */
+function tryCaisse(){
+  const row=document.getElementById('mu-row');if(!row)return;
+  const k=[...row.children].find(x=>x.classList&&x.classList.contains('sub')&&/^Solde en caisse :/.test(x.textContent));if(!k)return;
+  const val=k.textContent.replace('Solde en caisse :','').trim();
+  const c=document.createElement('div');c.id='mu-cash';
+  c.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:10px;padding:16px 18px;margin:12px 0 6px;border-radius:18px;background:#16352a;border:2px solid #4bc08a';
+  c.innerHTML='<span style="font-size:17px">Solde en caisse</span><b style="font-size:30px;color:#4bc08a">'+esc(val)+'</b>';
+  k.replaceWith(c);
+}
+const CS0=window.closeSheet;
+window.closeSheet=function(){const r=CS0&&CS0.apply(this,arguments);
+  try{if(typeof S!=='undefined'&&S.assoc&&S.assoc.type==='mutuelle'&&S.adm&&!location.hash.startsWith('#')){setTimeout(()=>{try{window.render()}catch(e){}},250)}}catch(e){}
+  dirty=0;return r};
 /* ---------- page publique : actualisation automatique ---------- */
 function tryPub(){
   const A=app();if(!A||!location.hash.startsWith('#u=')||document.getElementById('mb-upd')||!A.querySelector('.box'))return;
@@ -91,6 +105,6 @@ function tryPub(){
   const t=new Date();p.textContent='Mis à jour à '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0')+' · actualisation automatique';A.appendChild(p);
 }
 setInterval(()=>{if(location.hash.startsWith('#u=')&&!document.hidden&&window.route)window.route()},30000);
-function all(){tryMember();tryAdmin();tryHome();tryPub()}
+function all(){tryMember();tryAdmin();tryHome();tryCaisse();tryPub()}
 if(window.MutationObserver)new MutationObserver(all).observe(document.body,{childList:true,subtree:true});
 })();
