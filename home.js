@@ -1,5 +1,20 @@
 /* ====== Accueil allégé : 3 boutons + « Plus » ====== */
 (function(){
+/* compact */
+if(!document.getElementById('h-css')){const st=document.createElement('style');st.id='h-css';st.textContent=`
+#chips{display:grid!important;grid-template-columns:repeat(4,1fr)!important;gap:6px!important;margin:8px 0!important}
+#chips .chip{padding:7px 2px!important;font-size:12px!important;line-height:1.15!important;white-space:normal!important}
+#sum{display:flex!important;justify-content:space-between!important;align-items:center!important;padding:10px 16px!important;margin:8px 0!important}
+#sum b{font-size:22px!important}
+#mo{padding:10px 12px!important;margin:8px 0!important}
+#mo .btn{padding:8px!important;margin-top:6px!important;font-size:14px!important}
+#app .search{padding:10px 12px!important;margin:6px 0 10px!important}
+#app .pills{margin-bottom:8px!important}
+#chips .chip{background:transparent!important;color:inherit!important;border:1px solid rgba(255,255,255,.28)!important}
+#chips .chip[aria-pressed="true"]{background:#e8f0ea!important;color:#10231a!important;border-color:#e8f0ea!important}
+#app .search{padding-left:40px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%239aa5a0' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M13 13l4 4'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:14px center!important}
+#app{padding-bottom:100px!important}
+`;document.head.appendChild(st)}
 const R0=window.render;
 if(!R0)return;
 const isMain=b=>/Collectes|Transparence/.test(b.textContent);
@@ -15,7 +30,7 @@ function tidy(){
   const open=()=>more.style.display!=='none';
   function label(){
     const o=more.querySelector('#h-o').textContent.match(/Activations[^\d]*\((\d+)/);
-    const t=open()?'✕ Fermer':'⋯ Plus'+(o?' ('+o[1]+')':'');
+    const t=open()?'✕':'⋯ Plus'+(o?' ('+o[1]+')':'');
     if(plus.textContent!==t)plus.textContent=t;
   }
   plus.onclick=()=>{more.style.display=open()?'none':'block';label()};
@@ -33,7 +48,7 @@ function tidy(){
   sort();
   new MutationObserver(sort).observe(box,{childList:true});
   const h=[...document.querySelectorAll('#app button')].find(b=>/histSheet/.test(b.getAttribute('onclick')||''));
-  if(h){h.style.padding='10px';h.style.fontSize='14px'}
+  if(h){h.style.padding='8px';h.style.fontSize='14px';h.style.margin='0 0 6px'}
 }
 window.render=function(){R0.apply(this,arguments);try{tidy()}catch(e){}};
 try{tidy()}catch(e){}
