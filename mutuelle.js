@@ -15,14 +15,14 @@ async function muLoad(){
   const [l,c,s]=await Promise.all([rpc('advance_list',{p_assoc:a}),rpc('mutuelle_counters',{p_assoc:a}),rpc('mutuelle_settings_get',{p_assoc:a})]);
   MU={rows:l.rows||[],need:l.need||1,c:c||{},set:s||{}};
 }
-const cnt=(t,v)=>`<div><span class="sub">${t}</span><b>${fmt(v||0)}</b></div>`;
+const cnt=(t,v,w)=>`<div${w?' style="grid-column:1/-1"':''}><span class="sub">${t}</span><b>${fmt(v||0)}</b></div>`;
 const item=r=>`<button class="item" onclick="muOpen('${r.id}')"><span class="av">${esc((r.member||'?').charAt(0).toUpperCase())}</span><span class="grow"><div class="nm">${esc(r.member)}</div><div class="meta">${fmt(r.amount)} · avant le ${esc(dfr(d10(r.due_date)))}${r.status==='granted'?' · reste '+fmt(r.amount-r.repaid):''}</div><div style="margin-top:6px">${badge(r)}</div></span></button>`;
 async function muList(){
   try{setCur(S.assoc.currency);await muLoad()}catch(e){return toast(e.message||'Erreur')}
   const g=a=>MU.rows.filter(r=>a.includes(r.status));
   const sec=(t,rows)=>rows.length?`<h3 style="margin:16px 0 6px">${t} (${rows.length})</h3>${rows.map(item).join('')}`:'';
   openSheet(`${X}<h2>Avances & remboursements</h2><p class="sub">Les demandes sont confidentielles : seul le bureau les voit.</p>
-  <div class="mu-g">${cnt('Cotisations encaissées',MU.c.cotisations)}${cnt('Avances accordées',MU.c.avances)}${cnt('Total remboursé',MU.c.rembourse)}${cnt('Reste à rembourser',MU.c.reste)}</div>
+  <div class="mu-g">${cnt('Solde en caisse',MU.c.caisse,1)}${cnt('Cotisations encaissées',MU.c.cotisations)}${cnt('Avances accordées',MU.c.avances)}${cnt('Total remboursé',MU.c.rembourse)}${cnt('Reste à rembourser',MU.c.reste)}</div>
   ${canEdit()?'<button class="btn" onclick="muNew()">+ Nouvelle avance</button><button class="btn alt" onclick="muSettings()">⚙ Règles de la mutuelle</button>':''}
   ${sec('À décider',g(['pending']))}${sec('À verser',g(['approved']))}${sec('En cours',g(['granted']))}${sec('Soldées',g(['repaid']))}${sec('Refusées',g(['rejected']))}
   ${MU.rows.length?'':'<div class="empty">Aucune avance pour le moment.</div>'}`);
@@ -129,13 +129,14 @@ function muSettings(){
   <label for="ms-p">Plafond d’une avance (${cs()}), vide = aucun plafond</label><input id="ms-p" type="number" inputmode="numeric" min="0" value="${s.max_advance||''}">
   <label class="mu-ck"><input type="checkbox" id="ms-u"${s.require_up_to_date!==false?' checked':''}> Le membre doit être à jour de ses cotisations</label>
   <label class="mu-ck"><input type="checkbox" id="ms-s"${s.single_active!==false?' checked':''}> Une seule avance active à la fois</label>
+  <label class="mu-ck"><input type="checkbox" id="ms-c"${s.block_over_cash?' checked':''}> Refuser une avance supérieure au solde en caisse</label>
   <label for="ms-m">Ancienneté minimale (mois), 0 = aucune</label><input id="ms-m" type="number" inputmode="numeric" min="0" value="${s.min_seniority_months==null?3:s.min_seniority_months}">
   <p class="sub">Toujours obligatoires : la lettre d’engagement signée et l’accord de tout le bureau.</p>
   <p class="sub err" id="ms-err"></p><button class="btn" onclick="muSave()">Enregistrer</button>`);
 }
 async function muSave(){
   try{
-    await rpc('mutuelle_settings_save',{p_assoc:S.assoc.id,p_max:parseInt($('ms-p').value)||0,p_uptodate:$('ms-u').checked,p_single:$('ms-s').checked,p_months:parseInt($('ms-m').value)||0});
+    await rpc('mutuelle_settings_save',{p_assoc:S.assoc.id,p_max:parseInt($('ms-p').value)||0,p_uptodate:$('ms-u').checked,p_single:$('ms-s').checked,p_months:parseInt($('ms-m').value)||0,p_cash:$('ms-c').checked});
     toast('Règles enregistrées');muList();
   }catch(e){$('ms-err').textContent=e.message||'Erreur'}
 }
@@ -150,8 +151,9 @@ async function inject(){
   const row=document.createElement('div');row.id='mu-row';row.style.margin='8px 0';
   const b=document.createElement('button');b.className='btn';b.textContent='💸 Avances & remboursements';b.onclick=muList;row.appendChild(b);
   (document.getElementById('h-more')||box).after(row);
-  try{const l=await rpc('advance_list',{p_assoc:S.assoc.id});const n=(l.rows||[]).filter(x=>x.status==='pending'||x.status==='approved').length;
-    if(n)b.textContent='💸 Avances & remboursements ('+n+')'}catch(e){}
+  try{const [l,c]=await Promise.all([rpc('advance_list',{p_assoc:S.assoc.id}),rpc('mutuelle_counters',{p_assoc:S.assoc.id})]);const n=(l.rows||[]).filter(x=>x.status==='pending'||x.status==='approved').length;
+    if(n)b.textContent='💸 Avances & remboursements ('+n+')';
+    setCur(S.assoc.currency);const k=document.createElement('div');k.className='sub';k.style.cssText='text-align:center;margin-top:6px';k.textContent='Solde en caisse : '+fmt(c.caisse||0);row.appendChild(k)}catch(e){}
 }
 if(R1)window.render=function(){R1.apply(this,arguments);try{inject()}catch(e){}};
 
