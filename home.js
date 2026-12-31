@@ -14,7 +14,25 @@ if(!document.getElementById('h-css')){const st=document.createElement('style');s
 #chips .chip[aria-pressed="true"]{background:#e8f0ea!important;color:#10231a!important;border-color:#e8f0ea!important}
 #app .search{padding-left:40px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%239aa5a0' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M13 13l4 4'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:14px center!important}
 #app{padding-bottom:100px!important}
+.msg{overflow-wrap:anywhere!important;word-break:break-word!important;white-space:pre-wrap!important}
 `;document.head.appendChild(st)}
+function slim(){
+  const sh=$('sheet'),nodes=[];
+  const lab=id=>sh.querySelector('label[for="'+id+'"]');
+  let l=lab('ph2');if(l){nodes.push(l,l.nextElementSibling)}
+  l=lab('ct');if(l)nodes.push(l,$('ct'));
+  l=lab('pt');if(l)nodes.push(l,$('pt'));
+  [...sh.querySelectorAll('p.sub')].forEach(p=>{if(/^Pour une tontine/.test(p.textContent))nodes.push(p)});
+  const cs=$('cs');if(!nodes.length||!cs)return;
+  nodes.forEach(n=>{if(n){n.dataset.d=n.style.display;n.style.display='none'}});
+  const T='＋ Plus d’options (2ᵉ numéro, catégorie, parts)';
+  const a=document.createElement('button');a.type='button';a.className='pill';a.style.cssText='margin:10px 0;width:100%';a.textContent=T;
+  let on=false;
+  a.onclick=()=>{on=!on;nodes.forEach(n=>{if(n)n.style.display=on?n.dataset.d:'none'});a.textContent=on?'− Moins d’options':T};
+  cs.parentNode.parentNode.insertBefore(a,cs.parentNode);
+}
+const A0=window.addSheet;
+if(A0)window.addSheet=function(){A0.apply(this,arguments);try{slim()}catch(e){}};
 const R0=window.render;
 if(!R0)return;
 const isMain=b=>/Collectes|Transparence/.test(b.textContent);
