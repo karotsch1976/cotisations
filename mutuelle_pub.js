@@ -9,6 +9,7 @@ async function viewMutPublic(slug){
   page(`${brand({name:d.name,logo_url:d.logo,sub_title:'Transparence de la mutuelle'})}
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0">${cnt('Solde en caisse',c.caisse,1)}${cnt('Cotisations encaissées',c.cotisations)}${cnt('Avances accordées',c.avances)}${cnt('Total remboursé',c.rembourse)}${cnt('Reste à rembourser',c.reste)}</div>
   <div class="box"><b>Membres à jour : ${d.active_count||0}</b>${ms.length?'<div style="margin-top:8px">'+ms.map(m=>`<div class="sub">✔ ${esc(m)}</div>`).join('')+'</div>':'<p class="sub">Les noms ne sont pas affichés publiquement.</p>'}</div>
+  ${typeof teamBox==='function'?teamBox(d.team):''}
   <p class="sub" style="text-align:center;margin-top:12px">Les montants individuels et les demandes d’avance restent confidentiels.</p>`);
 }
 const R0=window.route;
