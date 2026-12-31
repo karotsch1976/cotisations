@@ -98,6 +98,22 @@ const CS0=window.closeSheet;
 window.closeSheet=function(){const r=CS0&&CS0.apply(this,arguments);
   try{if(typeof S!=='undefined'&&S.assoc&&S.assoc.type==='mutuelle'&&S.adm&&!location.hash.startsWith('#')){setTimeout(()=>{try{window.render()}catch(e){}},250)}}catch(e){}
   dirty=0;return r};
+/* ---------- page du membre : accès à la page de transparence ---------- */
+let lkBusy=false;
+async function tryLink(){
+  const h=location.hash;if(!h.startsWith('#m='))return;
+  const A=app();if(!A||lkBusy||document.getElementById('mb-tr'))return;
+  const first=A.querySelector('.box');if(!first||!/Bonjour/.test(first.textContent))return;
+  lkBusy=true;let d=null;
+  try{d=await rpc('member_links',{p_token:h.slice(3)})}catch(e){}
+  lkBusy=false;
+  if(!d||!d.slug||location.hash!==h||document.getElementById('mb-tr'))return;
+  const u=here()+(d.type==='mutuelle'?'#u=':'#t=')+encodeURIComponent(d.slug);
+  const b=document.createElement('div');b.id='mb-tr';b.className='box';
+  b.innerHTML='<b>Les comptes de l’association</b><p class="sub">Consultez en toute transparence les totaux et les responsables.</p><a class="btn alt" style="display:block;text-align:center" href="'+esc(u)+'">Voir la page de transparence</a>';
+  const ps=[...A.querySelectorAll('p.sub')].find(x=>/demandez le lien de transparence/.test(x.textContent));
+  if(ps)ps.replaceWith(b);else A.appendChild(b);
+}
 /* ---------- page publique : actualisation automatique ---------- */
 function tryPub(){
   const A=app();if(!A||!location.hash.startsWith('#u=')||document.getElementById('mb-upd')||!A.querySelector('.box'))return;
@@ -105,6 +121,6 @@ function tryPub(){
   const t=new Date();p.textContent='Mis à jour à '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0')+' · actualisation automatique';A.appendChild(p);
 }
 setInterval(()=>{if(location.hash.startsWith('#u=')&&!document.hidden&&window.route)window.route()},30000);
-function all(){tryMember();tryAdmin();tryHome();tryCaisse();tryPub()}
+function all(){tryMember();tryAdmin();tryHome();tryCaisse();tryLink();tryPub()}
 if(window.MutationObserver)new MutationObserver(all).observe(document.body,{childList:true,subtree:true});
 })();
