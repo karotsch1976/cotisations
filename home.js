@@ -6,8 +6,8 @@ if(!document.getElementById('h-css')){const st=document.createElement('style');s
 #chips .chip{padding:7px 2px!important;font-size:12px!important;line-height:1.15!important;white-space:normal!important}
 #sum{display:flex!important;justify-content:space-between!important;align-items:center!important;padding:10px 16px!important;margin:8px 0!important}
 #sum b{font-size:22px!important}
-#mo{padding:10px 12px!important;margin:8px 0!important}
-#mo .btn{padding:8px!important;margin-top:6px!important;font-size:14px!important}
+#mo{display:flex!important;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px!important;margin:8px 0!important}
+#mo .btn{width:auto!important;flex:none;padding:8px 18px!important;margin:0!important;font-size:14px!important}
 #app .search{padding:10px 12px!important;margin:6px 0 10px!important}
 #app .pills{margin-bottom:8px!important}
 #chips .chip{background:transparent!important;color:inherit!important;border:1px solid rgba(255,255,255,.28)!important}
@@ -49,6 +49,14 @@ function tidy(){
   new MutationObserver(sort).observe(box,{childList:true});
   const h=[...document.querySelectorAll('#app button')].find(b=>/histSheet/.test(b.getAttribute('onclick')||''));
   if(h){h.style.padding='8px';h.style.fontSize='14px';h.style.margin='0 0 6px'}
+  const fixMo=()=>{const m=document.getElementById('mo');if(!m)return;
+    const sp=m.querySelector('span.sub');
+    if(sp&&/Aucune période/.test(sp.textContent)){sp.textContent='Période : aucune ouverte';const bt=m.querySelector('.btn');if(bt&&bt.textContent.indexOf('Ouvrir')===0&&bt.textContent!=='Ouvrir'){bt.title=bt.textContent;bt.textContent='Ouvrir'}}};
+  const fixCh=()=>{document.querySelectorAll('#chips .chip').forEach(c=>{if(/^À valider/.test(c.textContent))c.textContent=c.textContent.replace('À valider','Valider')})};
+  const mo=document.getElementById('mo'),ch=document.getElementById('chips');
+  if(mo){new MutationObserver(fixMo).observe(mo,{childList:true,subtree:true})}
+  if(ch){new MutationObserver(fixCh).observe(ch,{childList:true})}
+  fixMo();fixCh();
 }
 window.render=function(){R0.apply(this,arguments);try{tidy()}catch(e){}};
 try{tidy()}catch(e){}
