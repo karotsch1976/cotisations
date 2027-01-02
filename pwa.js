@@ -19,5 +19,11 @@ function add(){
   const g=document.getElementById('pwa-go');
   if(g)g.onclick=async()=>{if(!dp)return;dp.prompt();try{await dp.userChoice}catch(e){}dp=null;d.remove()};
 }
-if(window.MutationObserver)new MutationObserver(add).observe(document.body,{childList:true,subtree:true});
+function foot(){
+  const A=document.getElementById('app');
+  if(!A||document.getElementById('lg-foot')||!A.children.length||location.hash!=='')return;
+  const f=document.createElement('p');f.id='lg-foot';f.className='sub';f.style.cssText='text-align:center;margin:22px 0 90px';
+  f.innerHTML='Cotiza · <a class="link" href="#cgu">Conditions d’utilisation</a> · <a class="link" href="#conf">Confidentialité</a>';A.appendChild(f);
+}
+if(window.MutationObserver)new MutationObserver(()=>{add();foot()}).observe(document.body,{childList:true,subtree:true});
 })();
